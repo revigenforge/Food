@@ -183,7 +183,6 @@ window.SITE = {
       category: "cookie-pies",
       name: "OG Cookie Pie",
       diet: "egg",
-      unavailableOn: { Chennai: ["2026-11-12"] }, // not available today (Thu 12 Nov) in Chennai: orders from tomorrow
       badge: "bestseller",
       images: ["assets/img/og-cookie-pie-tin.jpg", "assets/img/og-cookie-pie-cup.jpg"],
       description:
@@ -241,12 +240,11 @@ window.SITE = {
       ]
     },
     {
-      id: "lava-brownie-tin", // was "brownie-pudding": new id so old saved carts don't pick the wrong size
+      id: "lava-brownie", // was "lava-brownie-tin" / "brownie-pudding": new id so old saved carts don't pick the wrong size
       category: "desserts",
       name: "Lava Brownie Tin",
       diet: "egg",
       prepDays: 1,
-      specialDates: { "2026-11-14": { start: "19:00", end: "20:00" } }, // Sat 14 Nov: available today, 7–8 PM slots
       noAddons: ["choco"], // no Chocolate Message
       cities: ["Chennai"],
       images: ["assets/img/brownie-pudding.jpg", "assets/img/brownie-pudding-tin.jpg"],
@@ -254,18 +252,17 @@ window.SITE = {
         "A rich, fudgy chocolate brownie baked until the top is crackly and the centre stays soft, gooey and scoopable. Deeply chocolatey, best enjoyed warm, and even better with a scoop of ice cream.",
       options: [
         { name: "Size", choices: [
-          { label: "Couples", price: 600 },
           { label: "Family", price: 1200 },
           { label: "Celebration", price: 2400 }
         ] }
       ]
     },
     {
-      id: "biscoff-banoffee",
+      id: "biscoff-banoffee-tin", // was "biscoff-banoffee": new id so old saved carts don't pick the wrong size
       category: "desserts",
       name: "Biscoff Banoffee",
       diet: "veg",
-      unavailableOn: ["2026-11-12"], // not available today (Thu 12 Nov): orders from tomorrow
+      prepDays: 1,
       cities: ["Chennai"],
       images: ["assets/img/biscoff-banoffee-tin.jpg", "assets/img/biscoff-banoffee-jar.jpg"],
       tallPhotos: true,
@@ -273,7 +270,6 @@ window.SITE = {
         "A buttery Biscoff biscuit base layered with silky dulce de leche, fresh bananas and whipped cream infused with cream cheese, finished with a Biscoff crumble. Sweet, creamy and indulgent in every bite.",
       options: [
         { name: "Size", choices: [
-          { label: "Couples", price: 399 },
           { label: "Deluxe", price: 749 },
           { label: "Family", price: 1199 }
         ] }
@@ -284,6 +280,7 @@ window.SITE = {
       category: "chocolates",
       name: "Six Little Discoveries",
       diet: "veg",
+      prepDays: 1,
       badge: "new",
       cities: ["Chennai"],
       images: [

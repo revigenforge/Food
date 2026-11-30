@@ -183,6 +183,14 @@
   const addonsTotal = () => state.cart.reduce((n, l) => n + lineAddons(l).reduce((m, a) => m + a.total, 0), 0);
   const allAddons = () => state.cart.flatMap(lineAddons);
 
+  // Marketing events (js/tracking.js): a no-op on pages without it, like the owner dashboard.
+  const track = (name, data) => { if (window.syTrack) window.syTrack(name, data); };
+  const trackLine = (l) => {
+    const { item, opts } = lineText(l);
+    return { id: item.id, name: item.name, variant: opts, price: priceFor(item, l.picks), quantity: l.qty };
+  };
+  const trackCart = () => ({ value: cartTotal() + addonsTotal(), items: state.cart.map(trackLine) });
+
   function addToCart(id, picks, qty, addons = []) {
     const key = id + ":" + JSON.stringify(picks) + (addons.length ? ":" + JSON.stringify(addons) : "");
     const line = state.cart.find((l) => l.key === key);
@@ -620,13 +628,16 @@
         const noText = ADDONS.find((a) => a.text && adds[a.id] && !adds[a.id].text.trim());
         if (noText) { toast(`Please write the text for your ${noText.name.toLowerCase()}`); $(`[data-addon-text="${noText.id}"]`, o).focus(); return; }
         const addons = ADDONS.filter((a) => adds[a.id]).map((a) => ({ id: a.id, qty: adds[a.id].qty, ...(a.text ? { text: adds[a.id].text.trim() } : {}) }));
-        addToCart(item.id, picks.map((p) => (Array.isArray(p) ? p.slice().sort((a, b) => a - b) : p)), qty, addons);
+        const sorted = picks.map((p) => (Array.isArray(p) ? p.slice().sort((a, b) => a - b) : p));
+        addToCart(item.id, sorted, qty, addons);
+        track("add_to_cart", { value: priceFor(item, sorted) * qty, items: [trackLine({ id: item.id, picks: sorted, qty })] });
         closeSheet();
         toast(`Added ${qty} × ${item.name}`);
       }
     });
     syncMulti();
     update();
+    track("view_item", { value: priceFor(item, picks), items: [trackLine({ id: item.id, picks, qty: 1 })] });
   }
   const premiumNames = (item) => item.options.flatMap((g) => g.choices.filter((c) => c.premium).map((c) => c.label)).join(" / ");
 
@@ -1102,6 +1113,7 @@
   }
 
   function openCart() {
+    if (state.cart.length) track("begin_checkout", trackCart());
     state.cart = state.cart.filter((l) => findItem(l.id));
     if (!state.cart.length) {
       openSheet("Your box", `<p class="empty">Your box is empty.<br>Go on, treat yourself.</p>`, `<button class="btn" type="button" onclick="document.querySelector('.close-btn').click()">Browse the menu</button>`);
@@ -1472,6 +1484,8 @@
     if (!id) {
       id = await createOrder();
       if (id) { lastPlaced = { sig, id, at: Date.now() }; store.set("lastPlaced", lastPlaced); rememberOrder(id); }
+      // Counted once per order (a re-sent order reuses its id above and isn't counted again).
+      track("purchase", { ...trackCart(), value: grandTotal(), transaction_id: id || undefined });
     }
     // Pay straight away, unless the delivery charge still has to be confirmed on chat.
     const q = S.modes[state.mode].needsAddress ? deliveryQuote() : { charge: 0 };
