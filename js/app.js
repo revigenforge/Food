@@ -537,7 +537,8 @@
      /add-to-cart, /checkout, /proceed-to-payment, then /payment and /thank-you on the order page.
      Steps use history.pushState, which GA4 ("page changes based on browser history events") and
      the Meta Pixel count as page views; the phone's back button closes a popup instead of leaving
-     the site. vercel.json serves menu.html / order.html at these addresses. */
+     the site. vercel.json serves the menu and order pages at these addresses (rewrites to "/menu" and
+     "/order": with cleanUrls, a rewrite to "/menu.html" finds nothing). */
   const SHEET_PATH = /^\/(product\/|checkout|proceed-to-payment)/;
   function go(path, replace) {
     if (location.pathname + location.search === path) return;
