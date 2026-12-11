@@ -1,0 +1,11 @@
+{
+  "cleanUrls": true,
+  "rewrites": [
+    { "source": "/product/:item", "destination": "/menu.html" },
+    { "source": "/add-to-cart", "destination": "/menu.html" },
+    { "source": "/checkout", "destination": "/menu.html" },
+    { "source": "/proceed-to-payment", "destination": "/order.html" },
+    { "source": "/payment", "destination": "/order.html" },
+    { "source": "/thank-you", "destination": "/order.html" }
+  ]
+}

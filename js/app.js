@@ -213,7 +213,7 @@
     ].join("");
     el.innerHTML = `
       <div class="container">
-        <a class="foot-brand" href="menu.html">
+        <a class="foot-brand" href="/menu">
           <img src="assets/img/logo.png" alt="">
           <span class="brand__text"><span class="brand__name">${esc(S.name)}</span><span class="brand__by">${esc(S.byline)}</span></span>
         </a>
@@ -226,11 +226,11 @@
           <div class="foot-links">${contact}</div>
         </div>
         <div class="foot-links foot-links--muted" style="margin-top:22px">
-          <a href="order.html">My orders</a>
-          <a href="policies.html#terms">Terms &amp; Conditions</a>
-          <a href="policies.html#privacy">Privacy Policy</a>
-          <a href="policies.html#shipping">Delivery Policy</a>
-          <a href="policies.html#refund">Cancellation &amp; Refund</a>
+          <a href="/order">My orders</a>
+          <a href="/policies#terms">Terms &amp; Conditions</a>
+          <a href="/policies#privacy">Privacy Policy</a>
+          <a href="/policies#shipping">Delivery Policy</a>
+          <a href="/policies#refund">Cancellation &amp; Refund</a>
         </div>
         <div class="foot-bottom">
           <span>© ${new Date().getFullYear()} ${esc(S.name)} ${esc(S.byline)}</span>
@@ -327,6 +327,9 @@
 
     const target = params.get("item");
     if (target) setTimeout(() => focusItem(target), 200);
+
+    routeMenu(true);
+    window.addEventListener("popstate", () => routeMenu(false));
   }
 
   // Only categories with something to order in the current city.
@@ -342,7 +345,7 @@
 
   // Menu in schema.org format so search engines can show items and prices.
   function addMenuSchema() {
-    const abs = (src) => new URL(src, location.href).href;
+    const abs = (src) => new URL(src, document.baseURI).href;
     const data = {
       "@context": "https://schema.org",
       "@type": "Menu",
@@ -518,7 +521,7 @@
         <div class="sheet__body">${bodyHtml}</div>
         ${footHtml ? `<div class="sheet__foot">${footHtml}</div>` : ""}
       </div>`;
-    o.addEventListener("click", (e) => { if (e.target === o || e.target.closest(".close-btn")) closeSheet(); });
+    o.addEventListener("click", (e) => { if (e.target === o || e.target.closest(".close-btn")) closeByUser(); });
     document.body.appendChild(o);
     document.body.style.overflow = "hidden";
     return o;
@@ -526,6 +529,54 @@
   function closeSheet() {
     $$(".overlay").forEach((o) => o.remove());
     document.body.style.overflow = "";
+    setPageMeta();
+  }
+
+  /* ---------- Shop addresses (for ads tracking) ----------
+     Each step of an order has its own address: /product/<item> (also a direct link for ads),
+     /add-to-cart, /checkout, /proceed-to-payment, then /payment and /thank-you on the order page.
+     Steps use history.pushState, which GA4 ("page changes based on browser history events") and
+     the Meta Pixel count as page views; the phone's back button closes a popup instead of leaving
+     the site. vercel.json serves menu.html / order.html at these addresses. */
+  const SHEET_PATH = /^\/(product\/|checkout|proceed-to-payment)/;
+  function go(path, replace) {
+    if (location.pathname + location.search === path) return;
+    // Product and checkout popups close with Back; the "almost done" popup closes to the menu instead
+    // (going back would reopen the checkout of an order that's already placed).
+    history[replace ? "replaceState" : "pushState"]({ sySheet: !replace && /^\/(product\/|checkout)/.test(path) }, "", path);
+  }
+  // Closing a popup by hand: step back to where the customer was (or to the menu after landing on a step).
+  function closeByUser() {
+    if (history.state && history.state.sySheet) { history.back(); return; } // the popstate handler closes it
+    closeSheet();
+    if (document.body.dataset.page === "menu" && SHEET_PATH.test(location.pathname)) go("/menu", true);
+  }
+  // Page title and canonical link follow the product being shown (for Google and link previews).
+  const baseMeta = { title: document.title, canonical: (document.querySelector('link[rel="canonical"]') || {}).href };
+  function setPageMeta(item) {
+    document.title = item ? `${item.name} | ${S.name} ${S.byline}` : baseMeta.title;
+    const c = document.querySelector('link[rel="canonical"]');
+    if (c && baseMeta.canonical) c.href = item ? new URL(`/product/${item.id}`, location.origin).href : baseMeta.canonical;
+  }
+  // Show whatever the current address stands for (on load, or after Back / Forward).
+  function routeMenu(initial) {
+    const prod = location.pathname.match(/^\/product\/([\w-]+)\/?$/);
+    if (!initial) closeSheet();
+    if (prod) {
+      const item = findItem(prod[1]);
+      if (!item) return go("/menu", true);
+      if (!inCity(item)) { // a link to a Chennai-only item opened while Bengaluru is selected
+        state.city = item.cities[0];
+        store.set("city", state.city);
+        renderTabs(); renderCards(); renderSlider(); renderModeChip(); renderCartCount();
+      }
+      openProduct(item.id, { fromHistory: true });
+    } else if (location.pathname === "/checkout") {
+      if (state.cart.length) openCart({ fromHistory: true });
+      else go("/menu", true);
+    } else if (location.pathname === "/proceed-to-payment" && !initial) {
+      go("/menu", true); // the "almost done" popup can't be rebuilt from history
+    }
   }
   document.addEventListener("keydown", (e) => {
     if (e.key !== "Escape") return;
@@ -536,9 +587,10 @@
   });
 
   /* ---------- Product options sheet ---------- */
-  function openProduct(id) {
+  function openProduct(id, nav = {}) {
     const item = findItem(id);
     if (!item) return;
+    if (!nav.fromHistory) go(`/product/${item.id}`);
     const picks = item.options.map((g) => (g.multi ? [0] : 0));
     const adds = {}; // add-ons for this product: { id: { qty, text } }
     let qty = 1;
@@ -632,12 +684,14 @@
         addToCart(item.id, sorted, qty, addons);
         track("add_to_cart", { value: priceFor(item, sorted) * qty, items: [trackLine({ id: item.id, picks: sorted, qty })] });
         closeSheet();
+        go("/add-to-cart"); // Back returns to the product
         toast(`Added ${qty} × ${item.name}`);
       }
     });
     syncMulti();
     update();
     track("view_item", { value: priceFor(item, picks), items: [trackLine({ id: item.id, picks, qty: 1 })] });
+    setPageMeta(item);
   }
   const premiumNames = (item) => item.options.flatMap((g) => g.choices.filter((c) => c.premium).map((c) => c.label)).join(" / ");
 
@@ -1112,8 +1166,11 @@
     return { item, opts, total: priceFor(item, line.picks) * line.qty };
   }
 
-  function openCart() {
-    if (state.cart.length) track("begin_checkout", trackCart());
+  function openCart(nav = {}) {
+    // Re-drawing the open checkout (city / mode / quantity changes) isn't a new step.
+    const reopen = location.pathname === "/checkout" && $(".overlay");
+    if (state.cart.length && !reopen) track("begin_checkout", trackCart());
+    if (state.cart.length && !nav.fromHistory && !reopen && document.body.dataset.page === "menu") go("/checkout");
     state.cart = state.cart.filter((l) => findItem(l.id));
     if (!state.cart.length) {
       openSheet("Your box", `<p class="empty">Your box is empty.<br>Go on, treat yourself.</p>`, `<button class="btn" type="button" onclick="document.querySelector('.close-btn').click()">Browse the menu</button>`);
@@ -1321,7 +1378,8 @@
   }
 
   /* ---------- Order tracking ---------- */
-  const trackUrl = (id) => new URL(`order.html?id=${encodeURIComponent(id)}`, location.href).href;
+  const trackUrl = (id) => new URL(`/order?id=${encodeURIComponent(id)}`, location.origin).href;
+  const payUrl = (id) => `/payment?id=${encodeURIComponent(id)}`;
 
   // Saves the order to the database (Vercel). Resolves to the order id, or null when
   // tracking isn't available (e.g. no database configured, or a static-only host).
@@ -1389,7 +1447,7 @@
       o = openSheet("Your order", `
         <div class="sent">${head}
           <div class="sent__actions">
-            <a class="btn" href="${esc(trackUrl(orderId))}" data-go-pay>${icon("upi")} Pay now &amp; track your order</a>
+            <a class="btn" href="${esc(payUrl(orderId))}" data-go-pay>${icon("upi")} Pay now &amp; track your order</a>
             <p class="fine">Complete your payment and track your order online.</p>
             ${chat}
             <p class="fine">Have a question or need help? Chat with us before making payment.</p>
@@ -1491,6 +1549,7 @@
     const q = S.modes[state.mode].needsAddress ? deliveryQuote() : { charge: 0 };
     const payNow = P.payAfter === "placed" && (upiActive() || !!P.qrImage) && !!q && q.charge != null;
     showSendSheet(buildMessage(id), id, payNow);
+    if (document.body.dataset.page === "menu") go(id ? `/proceed-to-payment?id=${encodeURIComponent(id)}` : "/proceed-to-payment");
   }
   let lastPlaced = store.get("lastPlaced", null);
 
@@ -1600,6 +1659,7 @@
         if (!res.ok) throw new Error(data.error || "Couldn't submit. Please try again.");
         last = data;
         renderOrder(root, data);
+        go(`/thank-you?id=${encodeURIComponent(id)}`);
         toast("Thanks! Now tap “Send payment confirmation” to let Zeen know");
         const tell = $(".pay--submitted .btn", root);
         if (tell) tell.scrollIntoView({ behavior: "smooth", block: "center" });
@@ -1768,7 +1828,7 @@
         <p class="fine">Placed ${fmtTime(o.createdAt)}</p>
         ${orderDetailsHtml(o)}
       </section>
-      <div class="track-foot">${contact}<a class="btn btn--light" href="menu.html">Order something else</a></div>
+      <div class="track-foot">${contact}<a class="btn btn--light" href="/menu">Order something else</a></div>
       <p class="fine" style="text-align:center;margin-top:14px">This page updates automatically. Bookmark it to check back anytime.</p>`;
     document.title = `${info.label} · Order ${o.id} · ${S.name}`;
     drawQr(root, o);
@@ -1776,7 +1836,7 @@
 
   function renderError(root, msg) {
     root.innerHTML = `<section class="track-status track-status--cancelled"><div class="track-status__icon">${icon("receipt")}</div><h1>Hmm…</h1><p>${esc(msg)}</p></section>
-      <div class="track-foot"><a class="btn" href="menu.html">Back to the menu</a></div>`;
+      <div class="track-foot"><a class="btn" href="/menu">Back to the menu</a></div>`;
   }
 
   function renderMyOrders(root) {
@@ -1785,13 +1845,13 @@
       <h1 class="page-title">My orders</h1>
       ${list.length ? `<p class="page-sub">Orders placed from this device.</p>
         <div class="my-orders">${list.map((o) => `
-          <a class="my-order" href="order.html?id=${encodeURIComponent(o.id)}">
+          <a class="my-order" href="/order?id=${encodeURIComponent(o.id)}">
             <span>${icon("receipt")}</span>
             <span class="my-order__main"><b>${esc(o.id)}</b><small>${fmtTime(o.at)} · ${o.items} item${o.items > 1 ? "s" : ""} · ${rupee(o.total)}</small></span>
             ${icon("right")}
           </a>`).join("")}</div>`
         : `<p class="page-sub">No orders from this device yet. If you have an order link from us, open it to see your order status.</p>
-           <a class="btn" href="menu.html" style="display:inline-flex;flex:none">Browse the menu</a>`}`;
+           <a class="btn" href="/menu" style="display:inline-flex;flex:none">Browse the menu</a>`}`;
   }
 
   async function enableNotifications(root) {

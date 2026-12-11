@@ -15,6 +15,22 @@ It is plain HTML/CSS/JS with no build step and no backend.
 | `admin.html` | Owner dashboard (password protected): confirm orders, update status, message customers |
 | `api/` | Vercel serverless functions that store orders in Upstash Redis (and sync Google Calendar) |
 
+## Addresses (for ads tracking)
+
+`vercel.json` turns on clean URLs (`/menu`, `/gallery`, `/policies`, `/order`; old `.html` links redirect) and gives each step of an order its own address, set with `history.pushState` so GA4 and the Meta Pixel count them as page views:
+
+| Step | Address |
+| --- | --- |
+| Product (link ads here) | `/product/<item id>`, e.g. `/product/og-cookie-pie` |
+| Item added | `/add-to-cart` |
+| Checkout | `/checkout` |
+| Order placed ("almost done") | `/proceed-to-payment?id=…` |
+| Payment page | `/payment?id=…` |
+| Payment submitted | `/thank-you?id=…` |
+| Order status (WhatsApp links) | `/order?id=…` |
+
+GA4 needs "Page changes based on browser history events" on (Enhanced measurement, on by default).
+
 ## How ordering works
 
 The business takes orders by DM, so checkout builds a ready-to-send order message (items, options, total, city, order type, name, phone, address, date, gift note):

@@ -1,6 +1,11 @@
 User-agent: *
-Disallow: /admin.html
-Disallow: /order.html
+Disallow: /admin
+Disallow: /order
+Disallow: /payment
+Disallow: /thank-you
+Disallow: /proceed-to-payment
+Disallow: /checkout
+Disallow: /add-to-cart
 Disallow: /api/
 
 Sitemap: https://www.sweetlyyoursbyzeen.com/sitemap.xml
