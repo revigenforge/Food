@@ -31,6 +31,101 @@
   const POLL_MS = 20000; // also refreshes straight away whenever the dashboard comes back on screen
   const root = () => $("#admin");
 
+  /* ---------- Sales summary ----------
+     The server sends the last ~2 months of orders, reduced to amounts, items, city and status
+     (GET api/admin?summary=1, so the 200-order list limit doesn't matter). Each period is compared
+     with the same stretch of the period before (this week so far vs last week up to the same time).
+     Cancelled orders are left out; revenue = paid + pending. Times are India time. */
+  let sales = null;
+  let period = store.get("admin_period", "week");
+  const PERIODS = { today: ["Today", "yesterday"], week: ["This week", "last week"], month: ["This month", "last month"] };
+  const DAY = 864e5;
+  const istDay = (t) => new Date(t).toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
+  const istMidnight = (day) => Date.parse(`${day}T00:00:00+05:30`);
+  function periodRange(key, now = Date.now()) {
+    const today = istDay(now);
+    if (key === "today") {
+      const start = istMidnight(today);
+      return { start, end: now, prevStart: start - DAY, prevEnd: now - DAY };
+    }
+    if (key === "week") { // weeks start on Monday
+      const dow = (new Date(`${today}T12:00:00+05:30`).getUTCDay() + 6) % 7;
+      const start = istMidnight(today) - dow * DAY;
+      return { start, end: now, prevStart: start - 7 * DAY, prevEnd: now - 7 * DAY };
+    }
+    const [y, m] = today.split("-").map(Number);
+    const start = istMidnight(`${y}-${String(m).padStart(2, "0")}-01`);
+    const prevStart = istMidnight(m === 1 ? `${y - 1}-12-01` : `${y}-${String(m - 1).padStart(2, "0")}-01`);
+    return { start, end: now, prevStart, prevEnd: Math.min(start, prevStart + (now - start)) };
+  }
+  function totals(from, to) {
+    const list = (sales || []).filter((o) => o.at >= from && o.at < to && o.status !== "cancelled");
+    const sum = (arr) => arr.reduce((n, o) => n + (+o.total || 0), 0);
+    const paid = list.filter((o) => o.paid === "paid");
+    const pending = list.filter((o) => o.paid !== "paid");
+    const items = {};
+    list.forEach((o) => (o.items || []).forEach((i) => {
+      const x = items[i.name] || (items[i.name] = { name: i.name, qty: 0, amount: 0 });
+      x.qty += +i.qty || 0;
+      x.amount += +i.price || 0;
+    }));
+    const cities = {};
+    list.forEach((o) => { const c = cities[o.city] || (cities[o.city] = { orders: 0, amount: 0 }); c.orders++; c.amount += +o.total || 0; });
+    return {
+      orders: list.length, revenue: sum(list), paid: sum(paid), paidCount: paid.length, pending: sum(pending), pendingCount: pending.length,
+      best: Object.values(items).sort((a, b) => b.qty - a.qty || b.amount - a.amount), cities
+    };
+  }
+  function change(now, before, label, percent) {
+    if (!before && !now) return `<span class="ss-same">No change vs ${label}</span>`;
+    if (!before) return `<span class="ss-up">▲ New vs ${label}</span>`;
+    const d = percent ? Math.round(((now - before) / before) * 100) : now - before;
+    if (!d) return `<span class="ss-same">Same as ${label}</span>`;
+    return `<span class="${d > 0 ? "ss-up" : "ss-down"}">${d > 0 ? "▲" : "▼"} ${Math.abs(d)}${percent ? "%" : ""} vs ${label}</span>`;
+  }
+  function summaryHtml() {
+    const tabs = Object.entries(PERIODS).map(([k, [label]]) => `<button type="button" data-period="${k}" class="${k === period ? "on" : ""}" aria-pressed="${k === period}">${label}</button>`).join("");
+    let body;
+    if (!sales) body = `<p class="fine">Loading the numbers…</p>`;
+    else {
+      const r = periodRange(period), t = totals(r.start, r.end), p = totals(r.prevStart, r.prevEnd);
+      const vs = PERIODS[period][1];
+      const max = Math.max(1, ...t.best.map((i) => i.qty));
+      const cities = (S.cities || Object.keys(t.cities)).map((c) => {
+        const x = t.cities[c] || { orders: 0, amount: 0 };
+        return `<div>${esc(c)}<b>${rupee(x.amount)}</b>${x.orders} order${x.orders === 1 ? "" : "s"}</div>`;
+      }).join("");
+      body = `
+        <div class="ss-cards">
+          <div class="ss-card"><small>Orders</small><b>${t.orders}</b>${change(t.orders, p.orders, vs)}</div>
+          <div class="ss-card"><small>Revenue</small><b>${rupee(t.revenue)}</b>${change(t.revenue, p.revenue, vs, true)}</div>
+          <div class="ss-card ss-card--paid"><small>Paid</small><b>${rupee(t.paid)}</b><span>${t.paidCount} order${t.paidCount === 1 ? "" : "s"}</span></div>
+          <div class="ss-card ss-card--pend"><small>Pending</small><b>${rupee(t.pending)}</b><span>${t.pendingCount} to collect</span></div>
+        </div>
+        <div class="ss-box"><h3>Best sellers</h3>
+          ${t.best.length ? t.best.slice(0, 6).map((i) => `
+            <div class="ss-bar"><div class="ss-bar__top"><span>${esc(i.name)}</span><b>${i.qty} sold · ${rupee(i.amount)}</b></div>
+            <div class="ss-bar__track"><i style="width:${Math.round((i.qty / max) * 100)}%"></i></div></div>`).join("") : `<p class="fine">No orders yet in this period.</p>`}
+        </div>
+        <div class="ss-box"><h3>By city</h3><div class="ss-city">${cities}</div></div>`;
+    }
+    return `
+      <details class="ss"${store.get("admin_summary_open", true) ? " open" : ""}>
+        <summary class="ss-head"><h2>Sales summary</h2><small>${icon("chevron")}</small></summary>
+        <div class="ss-body">
+          <div class="ss-period">${tabs}</div>
+          ${body}
+        </div>
+      </details>`;
+  }
+  async function loadSales() {
+    try {
+      sales = (await api("GET", null, "?summary=1")).sales || [];
+      const box = $(".ss", root());
+      if (box) box.outerHTML = summaryHtml();
+    } catch (e) { /* the summary is a bonus: the order list keeps working */ }
+  }
+
   async function api(method, body, query = "") {
     const res = await fetch("api/admin" + query, {
       method,
@@ -141,6 +236,7 @@
       // Don't redraw while Zeen is typing a note or total, or when nothing changed.
       const typing = document.activeElement && document.activeElement.closest && document.activeElement.closest("#admin input, #admin textarea");
       if ((changed || fromLogin || !$(".ad-list")) && !typing) render();
+      if (changed || fromLogin || !sales) loadSales();
       clearInterval(timer);
       timer = setInterval(() => { if (!document.hidden) load(); }, POLL_MS);
     } catch (e) {
@@ -347,6 +443,7 @@
     const list = orders.filter(FILTERS.find((f) => f[0] === filter)[2]);
     root().innerHTML = `
       <button type="button" class="alert-bar${alertsReady() ? " hidden" : ""}" data-alert-bar>${icon("bell")} Tap to turn on sound &amp; notifications for new orders and payments</button>
+      ${summaryHtml()}
       <nav class="tabs ad-tabs" role="tablist">
         ${FILTERS.map(([k, label]) => `<button class="tab" role="tab" data-filter="${k}" aria-selected="${k === filter}">${label} <span>${counts[k]}</span></button>`).join("")}
       </nav>
@@ -360,6 +457,14 @@
 
   /* ---------- Events ---------- */
   document.addEventListener("click", (e) => {
+    const per = e.target.closest("[data-period]");
+    if (per) {
+      period = per.dataset.period;
+      store.set("admin_period", period);
+      const box = $(".ss", root());
+      if (box) box.outerHTML = summaryHtml();
+      return;
+    }
     if (e.target.closest("[data-alert-bar]")) { unlockAlerts(true); toast("Alerts are on. Keep this page open."); return; }
     if (!audio || audio.state !== "running") unlockAlerts(); // any tap enables sound
     const f = e.target.closest("[data-filter]");
@@ -385,6 +490,9 @@
       update(id, { finalTotal: final === "" ? null : +final, ownerNote: $("[data-note]", card).value }, "Saved");
     }
   });
+  document.addEventListener("toggle", (e) => {
+    if (e.target.classList && e.target.classList.contains("ss")) store.set("admin_summary_open", e.target.open);
+  }, true);
   document.addEventListener("change", (e) => {
     const sel = e.target.closest("[data-set-status]");
     if (!sel) return;

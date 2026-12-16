@@ -43,6 +43,17 @@ async function saveOrder(order, isNew) {
   await redis(cmds);
 }
 
+// Orders placed since a time (ms), oldest first, fetched in batches (for the sales summary).
+async function ordersSince(since) {
+  const [ids] = await redis([["ZRANGEBYSCORE", "orders", String(since), "+inf"]]);
+  const out = [];
+  for (let i = 0; i < (ids || []).length; i += 200) {
+    const [raws] = await redis([["MGET", ...ids.slice(i, i + 200).map((id) => `order:${id}`)]]);
+    raws.filter(Boolean).forEach((r) => out.push(JSON.parse(r)));
+  }
+  return out;
+}
+
 async function listOrders(limit = 200) {
   const [ids] = await redis([["ZRANGE", "orders", "0", String(limit - 1), "REV"]]);
   if (!ids || !ids.length) return [];
@@ -80,4 +91,4 @@ async function handle(res, fn) {
   }
 }
 
-module.exports = { STATUSES, HttpError, redis, newId, getOrder, saveOrder, listOrders, allow, isAdmin, send, handle };
+module.exports = { STATUSES, HttpError, redis, newId, getOrder, saveOrder, listOrders, ordersSince, allow, isAdmin, send, handle };

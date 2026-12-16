@@ -1,9 +1,10 @@
 // Owner dashboard API (password in the ADMIN_PASSWORD environment variable).
 // GET  /api/admin  → latest orders
+// GET  /api/admin?summary=1 → last ~2 months of orders, reduced to what the sales summary needs
 // GET  /api/admin?calendarTest=1 → add a test event to Google Calendar, or explain what's wrong
 // POST /api/admin { action: "calendarKey", key, calendarId } → save an uploaded key file, then test it
 // POST /api/admin  → { id, status?, paymentStatus? (unpaid/submitted/paid/refunded), ownerNote?, finalTotal? } update an order
-const { STATUSES, HttpError, getOrder, saveOrder, listOrders, allow, isAdmin, send, handle } = require("./_lib/store");
+const { STATUSES, HttpError, getOrder, saveOrder, listOrders, ordersSince, allow, isAdmin, send, handle } = require("./_lib/store");
 const calendar = require("./_lib/calendar");
 
 // Orders are added to Zeen's Google Calendar when placed (api/orders.js); this catches any
@@ -36,6 +37,19 @@ module.exports = (req, res) => handle(res, async () => {
     throw new HttpError(401, process.env.ADMIN_PASSWORD ? "Wrong password." : "Set ADMIN_PASSWORD in Vercel first.");
   }
   if (req.method === "GET" && req.query && req.query.calendarTest) return send(res, 200, await calendar.test());
+  if (req.method === "GET" && req.query && req.query.summary) {
+    // Sales summary: the last ~2 months of orders, only what the numbers need (no customer details).
+    const since = Date.now() - 64 * 24 * 60 * 60 * 1000;
+    const sales = (await ordersSince(since)).map((o) => ({
+      at: o.createdAt,
+      status: o.status,
+      paid: (o.payment || {}).status || "unpaid",
+      total: o.finalTotal != null ? o.finalTotal : o.total,
+      city: o.city,
+      items: (o.items || []).filter((i) => !/^Add-on:/.test(i.name)).map((i) => ({ name: i.name, qty: i.qty, price: i.price }))
+    }));
+    return send(res, 200, { sales });
+  }
   if (req.method === "GET") return send(res, 200, { orders: await listOrders(), calendarSync: await calendar.configured() });
   if (req.method === "POST") {
     const b = typeof req.body === "string" ? JSON.parse(req.body || "{}") : req.body || {};
