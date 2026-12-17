@@ -45,6 +45,11 @@ window.SITE = {
   specialDays: {
     "2026-11-03": { closed: true } // Tue 3 Nov: closed, orders from tomorrow
   },
+  // A city's kitchen closed for a stretch of days (inclusive): no bookings there, and a note on the
+  // menu while that city is selected. Other cities keep taking orders.
+  cityClosures: {
+    Chennai: { from: "2026-12-17", until: "2027-01-05", note: "Our Chennai kitchen is on a short break 🎄 Orders open again from Wed, 6 Jan." }
+  },
 
   /*
    * Gift add-ons, offered when the customer picks "Send as a Gift".

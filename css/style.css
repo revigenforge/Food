@@ -1029,3 +1029,7 @@ body[data-page="admin"] main { padding-top: 6px; max-width: 760px; }
   .ss-card { padding: 18px 20px; }
   .ss-card b { font-size: 32px; }
 }
+
+/* Note while a city's kitchen is on a break (S.cityClosures) */
+.city-note { margin: 0 0 16px; padding: 12px 14px; border-radius: 14px; background: #fbf0d6; color: #7a5a12; font-weight: 600; font-size: 14px; line-height: 1.45; }
+.city-note[hidden] { display: none; }

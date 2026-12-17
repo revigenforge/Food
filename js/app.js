@@ -376,6 +376,13 @@
   function renderModeChip() {
     const m = S.modes[state.mode];
     $(".mode-chip").innerHTML = `${icon(m.icon)} ${esc(m.label)} · ${esc(state.city)}`;
+    // Note while the selected city's kitchen is on a break.
+    const note = $("[data-city-note]");
+    if (note) {
+      const c = closureOn(localDate(new Date()));
+      note.textContent = c ? c.note : "";
+      note.hidden = !c;
+    }
   }
 
   const cityBanners = () => S.banners.filter((b) => inCity(b));
@@ -710,7 +717,18 @@
   const unavailableItems = (date) => [...new Set(state.cart.map((l) => findItem(l.id)).filter((i) => i && unavailableDates(i).includes(date)))];
   // Closed: the city's weekly closed days (S.closedDays) or a date marked closed in S.specialDays.
   // A special day with its own hours opens a normally closed weekday.
+  // The city's closure (S.cityClosures) covering a date, if any.
+  const closureOn = (date, city = state.city) => {
+    const c = (S.cityClosures || {})[city];
+    return c && date >= c.from && date <= c.until ? c : null;
+  };
+  // Says why a date can't be booked, for the slot area and the checkout error.
+  const closedText = (date) => {
+    const c = closureOn(date);
+    return c ? `Our ${state.city} kitchen is closed until ${fmtDate(c.until)}` : `Our ${state.city} kitchen is closed on ${fmtDate(date)}`;
+  };
   function closedOn(date, city = state.city) {
+    if (closureOn(date, city)) return true;
     const special = S.specialDays && S.specialDays[date];
     if (special) return !!special.closed;
     const weekly = S.closedDays || {};
@@ -729,7 +747,7 @@
     const d = new Date();
     d.setDate(d.getDate() + (S.leadDays || 0));
     const ready = (date) => slowItems().every((i) => date >= earliestFor(i) || (i.specialDates && i.specialDates[date]));
-    for (let i = 0; i < 21 && (closedOn(localDate(d)) || unavailableItems(localDate(d)).length || !ready(localDate(d))); i++) d.setDate(d.getDate() + 1);
+    for (let i = 0; i < 60 && (closedOn(localDate(d)) || unavailableItems(localDate(d)).length || !ready(localDate(d))); i++) d.setDate(d.getDate() + 1);
     return localDate(d);
   }
 
@@ -763,7 +781,7 @@
   function slotsHtml() {
     const date = details.date;
     if (!date) return `<p class="fine">Choose a date to see the available slots.</p>`;
-    if (closedOn(date)) return `<p class="fine">Our ${esc(state.city)} kitchen is closed on ${fmtDate(date)}. Please choose another day.</p>`;
+    if (closedOn(date)) return `<p class="fine">${esc(closedText(date))}. Please choose a date from ${fmtDate(minDate())}.</p>`;
     if (unavailableItems(date).length) return `<p class="fine">${esc(unavailableItems(date).map((i) => i.name).join(" and "))} isn't available on ${fmtDate(date)}. Please choose another day.</p>`;
     if (date < minDate()) return `<p class="fine">${slowItems().length ? `${esc(slowItems().map((i) => i.name).join(" and "))} need${slowItems().length > 1 ? "" : "s"} a day to prepare. ` : ""}Please choose a date from ${fmtDate(minDate())}.</p>`;
     const list = allSlots(date);
@@ -1517,7 +1535,7 @@
       return;
     }
     if (!details.date) missing.push("date");
-    else if (closedOn(details.date)) missing.push(`another date (our ${state.city} kitchen is closed on ${fmtDate(details.date)})`);
+    else if (closedOn(details.date)) missing.push(`a date from ${fmtDate(minDate())} (${closedText(details.date).replace(/^Our/, "our")})`);
     else if (unavailableItems(details.date).length) missing.push(`another date (${unavailableItems(details.date).map((i) => i.name).join(" and ")} isn't available on ${fmtDate(details.date)})`);
     else if (details.date < minDate()) {
       const slow = slowItems();
