@@ -530,10 +530,13 @@
   function renderOfferBar() {
     const msgs = OFFERS.bar || [];
     if (!msgs.length || document.body.dataset.page === "admin") return;
-    const bar = document.createElement("div");
+    // Tapping the bar takes people to the menu (on the menu itself it just stays put).
+    const onMenu = document.body.dataset.page === "menu";
+    const bar = document.createElement(onMenu ? "div" : "a");
     bar.className = "offer-bar";
-    bar.setAttribute("role", "status");
-    bar.innerHTML = msgs.map((m, i) => `<span class="offer-bar__msg${i ? "" : " on"}">${esc(m)}</span>`).join("");
+    if (!onMenu) { bar.href = "/menu"; bar.setAttribute("aria-label", msgs.join(". ") + ". Order now"); }
+    bar.setAttribute("role", onMenu ? "status" : "link");
+    bar.innerHTML = `<span class="offer-bar__spark" aria-hidden="true">✦</span><span class="offer-bar__msgs">${msgs.map((m, i) => `<span class="offer-bar__msg${i ? "" : " on"}">${esc(m)}</span>`).join("")}</span><span class="offer-bar__spark" aria-hidden="true">✦</span>`;
     const head = $("header.topbar");
     if (head) head.prepend(bar);
     else document.body.prepend(bar);
@@ -541,12 +544,17 @@
       let i = 0;
       setInterval(() => {
         const all = $$(".offer-bar__msg", bar);
+        all.forEach((x) => x.classList.remove("out"));
         all[i].classList.remove("on");
+        all[i].classList.add("out");
         i = (i + 1) % all.length;
         all[i].classList.add("on");
       }, 3500);
     }
   }
+  // Coupon-style tickets for the offers (home page, product popup).
+  const offerTickets = (cls) => (OFFERS.cards || []).length ? `<div class="${cls}">${OFFERS.cards.map((c) => `
+    <div class="ticket"><span class="ticket__icon" aria-hidden="true">${esc(c.icon)}</span><span class="ticket__text"><b>${esc(c.title)}</b><small>${esc(c.sub)}</small></span></div>`).join("")}</div>` : "";
   // Free-delivery progress at checkout.
   // Items that would take the order past the free-delivery mark, cheapest first (one per item).
   // Same-day orders only get same-day suggestions, so a suggestion never moves their date.
@@ -574,13 +582,19 @@
       const text = m.needsAddress
         ? `🎉 Yay! You've unlocked <b>FREE delivery</b>${q && q.free ? `. You save <b>${rupee(q.normal)}</b>` : ""}`
         : `🎉 Your order qualifies for <b>FREE delivery</b>. Choose Home Delivery or Send as a Gift to use it`;
-      return `<div class="offer-progress done${celebrate ? " celebrate" : ""}"><p>${text}</p></div>`;
+      const confetti = celebrate ? `<span class="confetti" aria-hidden="true">${Array.from({ length: 14 }, (_, k) => `<i style="--k:${k}"></i>`).join("")}</span>` : "";
+      return `<div class="offer-progress done${celebrate ? " celebrate" : ""}">${confetti}<span class="offer-stamp" aria-hidden="true">FREE<small>delivery</small></span><p>${text}</p></div>`;
     }
     const picks = topUpPicks(left);
     return `
       <div class="offer-progress">
-        <p>🚚 You're <b>${rupee(left)}</b> away from <b>FREE delivery</b></p>
-        <div class="offer-progress__track"><i style="width:${pct}%"></i></div>
+        <p>You're <b>${rupee(left)}</b> away from <b>FREE delivery</b></p>
+        <div class="journey" style="--pct:${pct}%">
+          <div class="offer-progress__track"><i></i></div>
+          <span class="journey__van" aria-hidden="true">🚚</span>
+          <span class="journey__goal" aria-hidden="true">🎁</span>
+        </div>
+        <div class="journey__labels"><span>${rupee(itemsValue())}</span><span>${rupee(FREE_ABOVE)}</span></div>
         ${picks.length ? `<div class="topup"><small>Add one of these to unlock it:</small>${picks.map((x, i) => `
           <button type="button" class="topup__btn" data-topup="${i}">${icon("plus")}<span><b>${esc(x.item.name)}</b> ${esc(x.label)}</span><em>${rupee(x.price)}</em></button>`).join("")}</div>` : ""}
       </div>`;
@@ -592,14 +606,18 @@
     const open = !!details.giftNote;
     return `
       <div class="giftnote${open ? " open" : ""}">
+        <span class="giftnote__ribbon">FREE</span>
         <div class="giftnote__head">
-          <span class="giftnote__icon">💌</span>
-          <div><b>Gift note <span class="giftnote__free">FREE</span></b><small>Make it personal. Your message goes with the order, on us 💗</small></div>
+          <span class="giftnote__env" aria-hidden="true"><i class="giftnote__flap"></i><i class="giftnote__seal">♥</i></span>
+          <div><b>Gift note</b><small>Make it personal. We'll tuck your message in with the order, on us 💗</small></div>
           <button type="button" class="giftnote__write" data-giftnote-open>${open ? "Edit" : "✍️ Write"}</button>
         </div>
         <div class="giftnote__body">
-          <textarea data-giftnote maxlength="${max}" placeholder="Write your message, e.g. Happy Birthday Ayesha! Love, Zara">${esc(details.giftNote || "")}</textarea>
-          <small class="giftnote__count"><span data-giftnote-count>${(details.giftNote || "").length}</span>/${max}</small>
+          <div class="giftnote__card">
+            <p class="giftnote__preview" data-giftnote-preview>${esc(details.giftNote || "") || "Your message will look like this ♡"}</p>
+            <textarea data-giftnote maxlength="${max}" placeholder="Write your message, e.g. Happy Birthday Ayesha! Love, Zara">${esc(details.giftNote || "")}</textarea>
+            <small class="giftnote__count"><span data-giftnote-count>${(details.giftNote || "").length}</span>/${max}</small>
+          </div>
         </div>
       </div>`;
   }
@@ -717,7 +735,7 @@
       `${galleryHtml(item, item.tallPhotos ? "product-hero product-hero--tall" : "product-hero")}
        ${DIET[item.diet] ? `<p class="product-diet">${dietMark(item)} ${DIET[item.diet]}</p>` : ""}
        <p class="product-desc">${esc(item.description)}</p>
-       ${(OFFERS.bar || []).length ? `<div class="offer-mini">${OFFERS.bar.map((x) => `<span>${esc(x)}</span>`).join("")}</div>` : ""}${info}${groups}${addonsFor(item).length ? `<div data-addons>${addonsHtml(adds, item)}</div>` : ""}`,
+       ${offerTickets("offer-mini")}${info}${groups}${addonsFor(item).length ? `<div data-addons>${addonsHtml(adds, item)}</div>` : ""}`,
       `<div class="foot-row">
          <div class="qty"><button type="button" data-q="-1" aria-label="Decrease">−</button><span>1</span><button type="button" data-q="1" aria-label="Increase">+</button></div>
          <button class="btn" type="button" data-confirm>Add · <span data-total></span></button>
@@ -1367,6 +1385,7 @@
       details.giftNote = e.target.value;
       store.set("details", details);
       $("[data-giftnote-count]", o).textContent = e.target.value.length;
+      $("[data-giftnote-preview]", o).textContent = e.target.value || "Your message will look like this ♡";
     });
     $(".form", o).addEventListener("input", (e) => {
       if (e.target.name) { details[e.target.name] = e.target.value; store.set("details", details); }
@@ -2048,7 +2067,7 @@
     const page = document.body.dataset.page;
     if (page === "landing") {
       const pills = $("[data-offer-pills]");
-      if (pills) pills.innerHTML = (OFFERS.bar || []).map((m) => `<span>${esc(m)}</span>`).join("");
+      if (pills) pills.outerHTML = offerTickets("offer-tickets");
       initLanding();
     }
     if (page === "menu") initMenu();

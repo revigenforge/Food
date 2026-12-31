@@ -43,7 +43,12 @@ window.SITE = {
   offers: {
     freeDeliveryAbove: 1999,
     giftNote: { max: 200 },
-    bar: ["🚚 FREE delivery on orders above ₹1,999", "💌 Complimentary gift note with every order"]
+    bar: ["🚚 FREE delivery on orders above ₹1,999", "💌 Complimentary gift note with every order"],
+    // The coupon tickets on the home page and in the product popup.
+    cards: [
+      { icon: "🚚", title: "FREE Delivery", sub: "on orders above ₹1,999" },
+      { icon: "💌", title: "FREE Gift Note", sub: "with every order" }
+    ]
   },
 
   // Weekly closed days per city (0 = Sunday, 1 = Monday, … 6 = Saturday): no bookings on these days.
