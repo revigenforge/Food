@@ -114,6 +114,7 @@ function eventFor(order, siteUrl) {
     ...[
       `Total: ₹${total}`,
       `Customer: ${order.customer.name} · ${order.customer.phone}`,
+      order.giftNote ? `Gift note: “${order.giftNote}”` : "",
       order.recipient ? `Gift for: ${order.recipient.name} · ${order.recipient.phone}` : "",
       order.address ? `Address: ${order.address}${order.landmark ? ", " + order.landmark : ""}` : "",
       order.loc ? `Map: https://www.google.com/maps?q=${order.loc.lat},${order.loc.lng}` : "",

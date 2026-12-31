@@ -8,6 +8,7 @@
   /* ---------- Icons (Lucide-style, stroke) ---------- */
   const PATHS = {
     instagram: '<rect x="2" y="2" width="20" height="20" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.5" cy="6.5" r=".6" fill="currentColor"/>',
+    plus: '<path d="M12 5v14"/><path d="M5 12h14"/>',
     facebook: '<path d="M18 2h-3a5 5 0 0 0-5 5v3H7v4h3v8h4v-8h3l1-4h-4V7a1 1 0 0 1 1-1h3z"/>',
     pin: '<path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/>',
     bag: '<path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4Z"/><path d="M3 6h18"/><path d="M16 10a4 4 0 0 1-8 0"/>',
@@ -95,8 +96,9 @@
       const list = g.multi ? (Array.isArray(p) ? p : [p]) : [p];
       return list.length > 0 && list.every((ci) => Number.isInteger(ci) && ci >= 0 && ci < g.choices.length);
     });
-    const addonsOk = (l.addons || []).every((a) => (S.giftAddons || []).some((x) => x.id === a.id && !(item.noAddons || []).includes(x.id)) && a.qty >= 1);
-    return ok && addonsOk;
+    // Add-ons that are no longer offered (like the old ₹25 gift note) are dropped; the item stays.
+    l.addons = (l.addons || []).filter((a) => a && a.qty >= 1 && (S.giftAddons || []).some((x) => x.id === a.id && !(item.noAddons || []).includes(x.id)));
+    return ok;
   }
   state.cart = (Array.isArray(state.cart) ? state.cart : []).filter((l) => l && validLine(l));
   if (state.mode && !S.modes[state.mode]) state.mode = null;
@@ -514,7 +516,92 @@
     if (!bar) return;
     bar.classList.toggle("hidden", !n);
     document.body.classList.toggle("has-cart-bar", !!n);
-    if (n) $(".cart-bar__info").innerHTML = `${n} item${n > 1 ? "s" : ""} · ${rupee(cartTotal() + addonsTotal())}<small>${esc(S.modes[state.mode].label)} · ${esc(state.city)}</small>`;
+    if (n) $(".cart-bar__info").innerHTML = `${n} item${n > 1 ? "s" : ""} · ${rupee(cartTotal() + addonsTotal())}<small>${S.modes[state.mode].needsAddress && FREE_ABOVE
+      ? (freeDelivery() ? "🎉 FREE delivery unlocked" : `Add ${rupee(FREE_ABOVE - itemsValue())} more for FREE delivery`)
+      : `${esc(S.modes[state.mode].label)} · ${esc(state.city)}`}</small>`;
+  }
+
+  /* ---------- Offers (S.offers) ---------- */
+  const OFFERS = S.offers || {};
+  const FREE_ABOVE = OFFERS.freeDeliveryAbove || 0;
+  const itemsValue = () => cartTotal() + addonsTotal();
+  const freeDelivery = () => FREE_ABOVE > 0 && itemsValue() >= FREE_ABOVE;
+  // Rotating offer bar at the top of every customer page.
+  function renderOfferBar() {
+    const msgs = OFFERS.bar || [];
+    if (!msgs.length || document.body.dataset.page === "admin") return;
+    const bar = document.createElement("div");
+    bar.className = "offer-bar";
+    bar.setAttribute("role", "status");
+    bar.innerHTML = msgs.map((m, i) => `<span class="offer-bar__msg${i ? "" : " on"}">${esc(m)}</span>`).join("");
+    const head = $("header.topbar");
+    if (head) head.prepend(bar);
+    else document.body.prepend(bar);
+    if (msgs.length > 1) {
+      let i = 0;
+      setInterval(() => {
+        const all = $$(".offer-bar__msg", bar);
+        all[i].classList.remove("on");
+        i = (i + 1) % all.length;
+        all[i].classList.add("on");
+      }, 3500);
+    }
+  }
+  // Free-delivery progress at checkout.
+  // Items that would take the order past the free-delivery mark, cheapest first (one per item).
+  // Same-day orders only get same-day suggestions, so a suggestion never moves their date.
+  function topUpPicks(left) {
+    const sameDay = !slowItems().length;
+    const out = [];
+    S.items.filter((item) => inCity(item) && !(sameDay && item.prepDays)).forEach((item) => {
+      const options = item.options[0].choices.map((c, si) => {
+        const picks = item.options.map((g, gi) => (gi === 0 ? si : g.multi ? [0] : 0));
+        return { item, picks, price: priceFor(item, picks), label: item.options.map((g, gi) => pickList(g, picks[gi]).map((ci) => g.choices[ci].label).join(" + ")).join(", ") };
+      }).filter((x) => x.price >= left).sort((a, b) => a.price - b.price);
+      if (options.length) out.push(options[0]);
+    });
+    return out.sort((a, b) => a.price - b.price).slice(0, 2);
+  }
+  let wasFree = null; // to celebrate the moment the order crosses the mark
+  function offerProgressHtml(m) {
+    if (!FREE_ABOVE) return "";
+    const left = FREE_ABOVE - itemsValue();
+    const pct = Math.min(100, Math.round((itemsValue() / FREE_ABOVE) * 100));
+    const q = m.needsAddress ? deliveryQuote() : null;
+    const celebrate = left <= 0 && wasFree === false;
+    wasFree = left <= 0;
+    if (left <= 0) {
+      const text = m.needsAddress
+        ? `🎉 Yay! You've unlocked <b>FREE delivery</b>${q && q.free ? `. You save <b>${rupee(q.normal)}</b>` : ""}`
+        : `🎉 Your order qualifies for <b>FREE delivery</b>. Choose Home Delivery or Send as a Gift to use it`;
+      return `<div class="offer-progress done${celebrate ? " celebrate" : ""}"><p>${text}</p></div>`;
+    }
+    const picks = topUpPicks(left);
+    return `
+      <div class="offer-progress">
+        <p>🚚 You're <b>${rupee(left)}</b> away from <b>FREE delivery</b></p>
+        <div class="offer-progress__track"><i style="width:${pct}%"></i></div>
+        ${picks.length ? `<div class="topup"><small>Add one of these to unlock it:</small>${picks.map((x, i) => `
+          <button type="button" class="topup__btn" data-topup="${i}">${icon("plus")}<span><b>${esc(x.item.name)}</b> ${esc(x.label)}</span><em>${rupee(x.price)}</em></button>`).join("")}</div>` : ""}
+      </div>`;
+  }
+  // Free gift note box at checkout.
+  function giftNoteHtml() {
+    if (!OFFERS.giftNote) return "";
+    const max = OFFERS.giftNote.max || 200;
+    const open = !!details.giftNote;
+    return `
+      <div class="giftnote${open ? " open" : ""}">
+        <div class="giftnote__head">
+          <span class="giftnote__icon">💌</span>
+          <div><b>Gift note <span class="giftnote__free">FREE</span></b><small>Make it personal. Your message goes with the order, on us 💗</small></div>
+          <button type="button" class="giftnote__write" data-giftnote-open>${open ? "Edit" : "✍️ Write"}</button>
+        </div>
+        <div class="giftnote__body">
+          <textarea data-giftnote maxlength="${max}" placeholder="Write your message, e.g. Happy Birthday Ayesha! Love, Zara">${esc(details.giftNote || "")}</textarea>
+          <small class="giftnote__count"><span data-giftnote-count>${(details.giftNote || "").length}</span>/${max}</small>
+        </div>
+      </div>`;
   }
 
   /* ---------- Modal helpers ---------- */
@@ -629,7 +716,8 @@
     const o = openSheet(item.name,
       `${galleryHtml(item, item.tallPhotos ? "product-hero product-hero--tall" : "product-hero")}
        ${DIET[item.diet] ? `<p class="product-diet">${dietMark(item)} ${DIET[item.diet]}</p>` : ""}
-       <p class="product-desc">${esc(item.description)}</p>${info}${groups}${addonsFor(item).length ? `<div data-addons>${addonsHtml(adds, item)}</div>` : ""}`,
+       <p class="product-desc">${esc(item.description)}</p>
+       ${(OFFERS.bar || []).length ? `<div class="offer-mini">${OFFERS.bar.map((x) => `<span>${esc(x)}</span>`).join("")}</div>` : ""}${info}${groups}${addonsFor(item).length ? `<div data-addons>${addonsHtml(adds, item)}</div>` : ""}`,
       `<div class="foot-row">
          <div class="qty"><button type="button" data-q="-1" aria-label="Decrease">−</button><span>1</span><button type="button" data-q="1" aria-label="Increase">+</button></div>
          <button class="btn" type="button" data-confirm>Add · <span data-total></span></button>
@@ -704,7 +792,7 @@
   const premiumNames = (item) => item.options.flatMap((g) => g.choices.filter((c) => c.premium).map((c) => c.label)).join(" / ");
 
   /* ---------- Cart + checkout ---------- */
-  const DETAIL_DEFAULTS = { name: "", phone: "", address: "", area: "", pincode: "", landmark: "", date: "", time: "", recipient: "", recipientPhone: "", note: "" };
+  const DETAIL_DEFAULTS = { name: "", phone: "", address: "", area: "", pincode: "", landmark: "", date: "", time: "", recipient: "", recipientPhone: "", note: "", giftNote: "" };
   const details = Object.assign({}, DETAIL_DEFAULTS, store.get("details", {}));
   Object.keys(DETAIL_DEFAULTS).forEach((k) => { if (typeof details[k] !== "string") details[k] = ""; });
 
@@ -848,7 +936,10 @@
     if (details.km == null || details.kmFor !== state.city) return null;
     const billedKm = Math.max(1, Math.ceil(details.km));
     const outside = D.maxKm && details.km > D.maxKm;
-    return { km: details.km, billedKm, outside, charge: outside ? null : D.slabs[Math.min(billedKm, D.slabs.length) - 1] };
+    const charge = outside ? null : D.slabs[Math.min(billedKm, D.slabs.length) - 1];
+    // Offer: free within the delivery area once the order reaches S.offers.freeDeliveryAbove.
+    if (!outside && freeDelivery()) return { km: details.km, billedKm, outside, charge: 0, free: true, normal: charge };
+    return { km: details.km, billedKm, outside, charge };
   }
   const grandTotal = () => cartTotal() + addonsTotal() + ((deliveryQuote() || {}).charge || 0);
 
@@ -866,15 +957,17 @@
         const dist = `${details.kmSource === "approx" ? "~" : ""}${q.km.toFixed(1)} km${details.kmSource === "road" ? " by road" : " (approx.)"}`;
         info.innerHTML = q.outside
           ? `<b>${dist}</b>: outside our usual delivery area (up to ${D.maxKm} km). Send the order and we'll confirm delivery on chat.`
-          : `<b>${dist}</b> from our ${esc(state.city)} kitchen · Delivery <b>${rupee(q.charge)}</b>`;
+          : `<b>${dist}</b> from our ${esc(state.city)} kitchen · Delivery <b>${q.free ? "FREE 🎉" : rupee(q.charge)}</b>`;
       }
     }
     const dl = $("[data-delivery]", o);
     const vipBox = $("[data-vip]", o);
     if (vipBox) vipBox.setAttribute("aria-pressed", !!(q && q.vip));
-    if (dl) dl.textContent = q && q.vip ? rupee(q.charge) : !details.loc
-      ? (mapsDown ? "To be confirmed" : "Calculated after entering address")
-      : !q ? "Calculating…" : q.outside ? "To be confirmed" : rupee(q.charge);
+    if (dl) dl.innerHTML = q && q.vip ? rupee(q.charge) : !details.loc
+      ? (mapsDown ? "To be confirmed" : freeDelivery() ? `<b class="free-tag">FREE</b> <small>within ${D.maxKm} km</small>` : "Calculated after entering address")
+      : !q ? "Calculating…" : q.outside ? "To be confirmed" : q.free ? `<s>${rupee(q.normal)}</s> <b class="free-tag">FREE</b>` : rupee(q.charge);
+    const prog = $(".offer-progress.done p", o);
+    if (prog && q && q.free && !prog.textContent.includes("save")) prog.insertAdjacentHTML("beforeend", `. You save <b>${rupee(q.normal)}</b>`);
     const gt = $("[data-grand]", o);
     if (gt) gt.textContent = rupee(grandTotal());
     const gb = $("[data-grand-btn]", o);
@@ -1225,6 +1318,8 @@
       ${addonsTotal() ? `<div class="summary summary--sub"><span>Add-ons</span><span>${rupee(addonsTotal())}</span></div>` : ""}
       ${m.needsAddress ? `<div class="summary summary--sub"><span>Delivery charges</span><span data-delivery></span></div>` : ""}
       <div class="summary"><span>Total</span><span data-grand>${rupee(grandTotal())}</span></div>
+      ${offerProgressHtml(m)}
+      ${giftNoteHtml()}
       ${D.kitchens[state.city] && D.kitchens[state.city].address ? `
         <div class="store-addr">${icon("pin")}<div><b>Store address · ${esc(state.city)}</b><span>${esc(D.kitchens[state.city].address)}</span>${D.kitchens[state.city].mapUrl ? `<a class="store-addr__map" href="${esc(D.kitchens[state.city].mapUrl)}" target="_blank" rel="noopener">${icon("external")} Get directions</a>` : ""}</div></div>` : ""}
       <p class="fine">${m.needsAddress
@@ -1267,6 +1362,12 @@
     const foot = `<button class="btn" type="button" data-send>Place order · <span data-grand-btn>${rupee(grandTotal())}</span></button>`;
     const o = openSheet("Your box", body, foot);
 
+    o.addEventListener("input", (e) => {
+      if (!e.target.matches("[data-giftnote]")) return;
+      details.giftNote = e.target.value;
+      store.set("details", details);
+      $("[data-giftnote-count]", o).textContent = e.target.value.length;
+    });
     $(".form", o).addEventListener("input", (e) => {
       if (e.target.name) { details[e.target.name] = e.target.value; store.set("details", details); }
       if (e.target.name === "area") {
@@ -1289,6 +1390,13 @@
       if (details.loc && (details.km == null || details.kmFor !== state.city)) setLocation(o, details.loc, { fillAddress: false });
     }
     o.addEventListener("click", (e) => {
+      if (e.target.closest("[data-giftnote-open]")) {
+        const box = $(".giftnote", o);
+        box.classList.add("open");
+        e.target.closest("[data-giftnote-open]").textContent = "Edit";
+        $("[data-giftnote]", o).focus();
+        return;
+      }
       if (e.target.closest("[data-loc-gps]")) { useMyLocation(o); return; }
       if (e.target.closest("[data-loc-pin]")) { openPinMap(o); return; }
       const sug = e.target.closest("[data-sug]");
@@ -1308,6 +1416,19 @@
         details.time = slot.dataset.slot;
         store.set("details", details);
         $$("[data-slot]", o).forEach((b) => b.setAttribute("aria-pressed", b === slot));
+        return;
+      }
+      const tu = e.target.closest("[data-topup]");
+      if (tu) {
+        const x = topUpPicks(FREE_ABOVE - itemsValue())[+tu.dataset.topup];
+        if (!x) return;
+        addToCart(x.item.id, x.picks, 1, []);
+        track("add_to_cart", { value: x.price, items: [trackLine({ id: x.item.id, picks: x.picks, qty: 1 })] });
+        toast(`Added ${x.item.name} · FREE delivery unlocked 🎉`);
+        const top = $(".sheet__body", o).scrollTop;
+        openCart();
+        const nb = $(".overlay .sheet__body");
+        if (nb) nb.scrollTop = top;
         return;
       }
       const d = e.target.closest("[data-d]");
@@ -1371,6 +1492,7 @@
     const q = deliveryQuote();
     if (m.needsAddress) {
       if (q && q.vip) out.push(`Delivery: ${D.vip.name} = ${rupee(q.charge)}`);
+      else if (q && q.free) out.push(`Delivery (${q.km.toFixed(1)} km): FREE (offer: orders above ${rupee(FREE_ABOVE)})`);
       else if (!q) out.push("Delivery: to be confirmed (please share the charge)");
       else {
         const dist = `${q.km.toFixed(1)} km${details.kmSource === "approx" ? " (approx.)" : ""}`;
@@ -1391,6 +1513,7 @@
     if (m.needsAddress) out.push(`Address: ${fullAddress()}`, ...(details.landmark ? [`Landmark: ${details.landmark}`] : []));
     if (m.needsAddress && details.loc) out.push(`Location: https://www.google.com/maps?q=${details.loc.lat},${details.loc.lng}`);
     out.push(`${m.needsAddress ? "Delivery" : "Pick-up"} on: ${fmtDate(details.date)}, ${slotLabel(details.time)}`);
+    if (details.giftNote && details.giftNote.trim()) out.push(`Gift note: “${details.giftNote.trim()}”`);
     if (details.note) out.push(`Notes: ${details.note}`);
     if (orderId) out.push("", `Track order: ${trackUrl(orderId)}`);
     return out.join("\n");
@@ -1415,7 +1538,7 @@
         ];
       }),
       subtotal: cartTotal() + addonsTotal(),
-      delivery: q ? { km: q.km != null ? +q.km.toFixed(1) : 0, charge: q.charge, outside: q.outside, vip: !!q.vip } : m.needsAddress ? { km: 0, charge: null, outside: false } : null,
+      delivery: q ? { km: q.km != null ? +q.km.toFixed(1) : 0, charge: q.charge, outside: q.outside, vip: !!q.vip, free: !!q.free } : m.needsAddress ? { km: 0, charge: null, outside: false } : null,
       total: grandTotal(),
       city: state.city,
       mode: state.mode,
@@ -1426,7 +1549,7 @@
       loc: m.needsAddress ? details.loc || null : null,
       date: details.date,
       time: details.time,
-      giftNote: allAddons().filter((a) => a.id === "note" && a.message).map((a) => a.message).join(" / "),
+      giftNote: (details.giftNote || "").trim(),
       note: details.note
     };
     try {
@@ -1490,6 +1613,7 @@
       // One-off choices shouldn't carry over to the next order.
       details.vip = false;
       details.note = "";
+      details.giftNote = "";
       store.set("details", details);
       lastPlaced = null;
       store.set("lastPlaced", null);
@@ -1618,7 +1742,7 @@
     return `
       ${rows}
       <div class="summary summary--sub"><span>Subtotal</span><span>${rupee(o.subtotal)}</span></div>
-      ${d ? `<div class="summary summary--sub"><span>${d.vip && S.delivery.vip ? esc(S.delivery.vip.name) : `Delivery${d.km ? ` (${d.km} km)` : ""}`}</span><span>${d.charge == null ? "To be confirmed" : rupee(d.charge)}</span></div>` : ""}
+      ${d ? `<div class="summary summary--sub"><span>${d.vip && S.delivery.vip ? esc(S.delivery.vip.name) : `Delivery${d.km ? ` (${d.km} km)` : ""}`}</span><span>${d.charge == null ? "To be confirmed" : d.free || (d.charge === 0 && !d.vip) ? "FREE" : rupee(d.charge)}</span></div>` : ""}
       <div class="summary"><span>${o.finalTotal != null ? "Final total" : "Total"}</span><span>${rupee(orderTotal(o))}</span></div>
       <dl class="track-meta">
         <div><dt>${pickup ? "Pick-up" : "Delivery"}</dt><dd>${esc(fmtDate(o.date))}${o.time ? " · " + esc(slotLabel(o.time)) : ""} · ${esc(o.city)}</dd></div>
@@ -1919,9 +2043,14 @@
   /* ---------- Boot ---------- */
   document.addEventListener("DOMContentLoaded", () => {
     hydrateIcons();
+    renderOfferBar();
     renderFooter();
     const page = document.body.dataset.page;
-    if (page === "landing") initLanding();
+    if (page === "landing") {
+      const pills = $("[data-offer-pills]");
+      if (pills) pills.innerHTML = (OFFERS.bar || []).map((m) => `<span>${esc(m)}</span>`).join("");
+      initLanding();
+    }
     if (page === "menu") initMenu();
     if (page === "gallery") initGallery();
     if (page === "order") initOrder();

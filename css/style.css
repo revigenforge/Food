@@ -1033,3 +1033,46 @@ body[data-page="admin"] main { padding-top: 6px; max-width: 760px; }
 /* Note while a city's kitchen is on a break (S.cityClosures) */
 .city-note { margin: 0 0 16px; padding: 12px 14px; border-radius: 14px; background: #fbf0d6; color: #7a5a12; font-weight: 600; font-size: 14px; line-height: 1.45; }
 .city-note[hidden] { display: none; }
+
+/* ---------- Offers ---------- */
+.offer-bar { position: relative; height: 34px; margin: -12px -16px 10px; background: var(--cocoa); color: #fff; overflow: hidden; }
+body > .offer-bar { margin: 0; position: sticky; top: 0; z-index: 40; }
+.offer-bar__msg { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 0 12px; font: 600 13px/1.2 var(--sans); letter-spacing: .01em; text-align: center; opacity: 0; transform: translateY(8px); transition: opacity .4s, transform .4s; }
+.offer-bar__msg.on { opacity: 1; transform: none; }
+.offer-pills { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin: 12px 0 4px; }
+.offer-pills span { padding: 7px 12px; border-radius: 999px; background: #fff; border: 1.5px solid var(--blush-deep); color: var(--cocoa); font: 600 12.5px var(--sans); box-shadow: 0 2px 8px rgba(107,58,44,.08); }
+.offer-progress { margin: 12px 0; padding: 12px 14px; border-radius: 14px; background: #fff7ec; border: 1.5px dashed #e8b96a; }
+.offer-progress p { margin: 0 0 8px; font-size: 14px; color: #6b4a12; }
+.offer-progress__track { height: 8px; border-radius: 99px; background: #f6e3c4; overflow: hidden; }
+.offer-progress__track i { display: block; height: 100%; border-radius: 99px; background: linear-gradient(90deg, #e8b96a, #c98a2b); transition: width .3s; }
+.offer-progress.done { background: #eef8ef; border-color: #8fca95; }
+.offer-progress.done p { color: #1f6b2a; }
+.offer-progress.done .offer-progress__track { display: none; }
+.offer-progress.done p { margin: 0; }
+.free-tag { color: #2e7d32; font-weight: 700; }
+[data-delivery] s { color: var(--muted); font-weight: 400; margin-right: 2px; }
+[data-delivery] small { color: var(--muted); font-weight: 500; }
+.giftnote { margin: 12px 0 4px; padding: 12px 14px; border-radius: 16px; background: linear-gradient(135deg, #fff4f1, #fde8e2); border: 1.5px solid var(--blush-deep); }
+.giftnote__head { display: flex; align-items: center; gap: 10px; }
+.giftnote__icon { flex: none; width: 40px; height: 40px; display: grid; place-items: center; border-radius: 50%; background: #fff; font-size: 20px; box-shadow: 0 2px 6px rgba(107,58,44,.1); }
+.giftnote__head div { flex: 1; min-width: 0; }
+.giftnote__head b { display: flex; align-items: center; gap: 6px; font-size: 15px; color: var(--cocoa); }
+.giftnote__head small { display: block; color: var(--muted); font-size: 12.5px; margin-top: 2px; }
+.giftnote__free { padding: 2px 7px; border-radius: 6px; background: #2e7d32; color: #fff; font-size: 10.5px; letter-spacing: .06em; }
+.giftnote__write { flex: none; padding: 9px 14px; border-radius: 999px; border: 1.5px solid var(--cocoa); background: #fff; color: var(--cocoa); font-weight: 700; font-size: 13px; cursor: pointer; }
+.giftnote__body { display: none; margin-top: 10px; }
+.giftnote.open .giftnote__body { display: block; }
+.giftnote textarea { width: 100%; min-height: 80px; padding: 10px 12px; border-radius: 12px; border: 1.5px solid var(--line); font: inherit; font-size: 15px; resize: vertical; background: #fff; }
+.giftnote__count { display: block; text-align: right; color: var(--muted); font-size: 12px; margin-top: 4px; }
+
+.topup { display: grid; gap: 8px; margin-top: 10px; }
+.topup small { color: #6b4a12; font-size: 12.5px; }
+.topup__btn { display: flex; align-items: center; gap: 10px; width: 100%; padding: 10px 12px; border-radius: 12px; border: 1.5px solid #e8b96a; background: #fff; text-align: left; cursor: pointer; font: inherit; color: var(--cocoa); }
+.topup__btn svg { flex: none; width: 18px; height: 18px; padding: 3px; border-radius: 50%; background: var(--cocoa); color: #fff; }
+.topup__btn span { flex: 1; min-width: 0; font-size: 13px; color: var(--muted); }
+.topup__btn span b { display: block; color: var(--cocoa); font-size: 14px; }
+.topup__btn em { flex: none; font-style: normal; font-weight: 700; color: var(--cocoa); }
+.offer-progress.celebrate { animation: offerPop .6s ease; }
+@keyframes offerPop { 0% { transform: scale(.96); } 50% { transform: scale(1.03); } 100% { transform: none; } }
+.offer-mini { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 12px; }
+.offer-mini span { padding: 6px 10px; border-radius: 999px; background: #fff7ec; border: 1px solid #f0d3a2; color: #6b4a12; font: 600 12px var(--sans); }

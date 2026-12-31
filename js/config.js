@@ -33,6 +33,19 @@ window.SITE = {
 
   // Pick-up / delivery time slots offered at checkout.
   slots: { start: "18:00", end: "21:00", minutes: 30 },
+  /*
+   * Offers, shown in a bar at the top of every page, on the home page and at checkout.
+   *   freeDeliveryAbove: delivery is free when items + add-ons reach this (₹), within maxKm.
+   *                      VIP delivery keeps its own price; 0 turns the offer off.
+   *   giftNote:          a free gift note box at checkout (max characters).
+   *   bar:               the messages that take turns in the top bar.
+   */
+  offers: {
+    freeDeliveryAbove: 1999,
+    giftNote: { max: 200 },
+    bar: ["🚚 FREE delivery on orders above ₹1,999", "💌 Complimentary gift note with every order"]
+  },
+
   // Weekly closed days per city (0 = Sunday, 1 = Monday, … 6 = Saturday): no bookings on these days.
   // "until" (optional) makes it temporary: from the day after, every day is open again.
   closedDays: {
@@ -57,7 +70,6 @@ window.SITE = {
    *   maxQty: more than 1 shows a quantity stepper
    */
   giftAddons: [
-    { id: "note", name: "Gift Note", price: 25, desc: "Add a heartfelt note to make your gift even more special", text: { max: 200, placeholder: "Write your note" } },
     { id: "choco", name: "Chocolate Message", price: 99, desc: "Add a personalised chocolate message to make your Cookie Pie extra special", text: { max: 20, placeholder: "e.g. Happy Birthday Ayesha" } },
     { id: "candle", name: "Candle", price: 30, maxQty: 10 },
     { id: "rose", name: "Rose (1 pc)", price: 50, maxQty: 12 },
