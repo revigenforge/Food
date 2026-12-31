@@ -526,7 +526,7 @@
   const FREE_ABOVE = OFFERS.freeDeliveryAbove || 0;
   const itemsValue = () => cartTotal() + addonsTotal();
   const freeDelivery = () => FREE_ABOVE > 0 && itemsValue() >= FREE_ABOVE;
-  // Rotating offer bar at the top of every customer page.
+  // Running offer ticker at the top of every customer page.
   function renderOfferBar() {
     const msgs = OFFERS.bar || [];
     if (!msgs.length || document.body.dataset.page === "admin") return;
@@ -536,23 +536,14 @@
     bar.className = "offer-bar";
     if (!onMenu) { bar.href = "/menu"; bar.setAttribute("aria-label", msgs.join(". ") + ". Order now"); }
     bar.setAttribute("role", onMenu ? "status" : "link");
-    bar.innerHTML = `<span class="offer-bar__spark" aria-hidden="true">✦</span><span class="offer-bar__msgs">${msgs.map((m, i) => `<span class="offer-bar__msg${i ? "" : " on"}">${esc(m)}</span>`).join("")}</span><span class="offer-bar__spark" aria-hidden="true">✦</span>`;
+    // A ticker: the messages run right to left, twice over so the loop is seamless.
+    const run = msgs.map((m) => `<span class="offer-bar__msg">${esc(m)}</span><span class="offer-bar__spark" aria-hidden="true">✦</span>`).join("");
+    bar.innerHTML = `<span class="offer-bar__track"><span class="offer-bar__run">${run.repeat(2)}</span><span class="offer-bar__run" aria-hidden="true">${run.repeat(2)}</span></span>`;
     const head = $("header.topbar");
     if (head) head.prepend(bar);
     else document.body.prepend(bar);
-    if (msgs.length > 1) {
-      let i = 0;
-      setInterval(() => {
-        const all = $$(".offer-bar__msg", bar);
-        all.forEach((x) => x.classList.remove("out"));
-        all[i].classList.remove("on");
-        all[i].classList.add("out");
-        i = (i + 1) % all.length;
-        all[i].classList.add("on");
-      }, 3500);
-    }
   }
-  // Coupon-style tickets for the offers (home page, product popup).
+  // Coupon-style tickets for the offers (product popup).
   const offerTickets = (cls) => (OFFERS.cards || []).length ? `<div class="${cls}">${OFFERS.cards.map((c) => `
     <div class="ticket"><span class="ticket__icon" aria-hidden="true">${esc(c.icon)}</span><span class="ticket__text"><b>${esc(c.title)}</b><small>${esc(c.sub)}</small></span></div>`).join("")}</div>` : "";
   // Free-delivery progress at checkout.
@@ -2065,11 +2056,7 @@
     renderOfferBar();
     renderFooter();
     const page = document.body.dataset.page;
-    if (page === "landing") {
-      const pills = $("[data-offer-pills]");
-      if (pills) pills.outerHTML = offerTickets("offer-tickets");
-      initLanding();
-    }
+    if (page === "landing") initLanding();
     if (page === "menu") initMenu();
     if (page === "gallery") initGallery();
     if (page === "order") initOrder();
