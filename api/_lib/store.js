@@ -69,8 +69,9 @@ async function allow(key, max, windowSec) {
 }
 
 function isAdmin(req) {
-  const expected = process.env.ADMIN_PASSWORD || "";
-  const given = (req.headers.authorization || "").replace(/^Bearer\s+/i, "");
+  // Spaces or a line break around the password (easy to add by mistake in Vercel) don't count.
+  const expected = (process.env.ADMIN_PASSWORD || "").trim();
+  const given = (req.headers.authorization || "").replace(/^Bearer\s+/i, "").trim();
   if (!expected || !given) return false;
   const a = crypto.createHash("sha256").update(expected).digest();
   const b = crypto.createHash("sha256").update(given).digest();

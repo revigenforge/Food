@@ -154,7 +154,8 @@
     const form = $(".login");
     form.addEventListener("submit", (e) => {
       e.preventDefault();
-      password = $("#pw").value;
+      password = $("#pw").value.trim();
+      $("#pw").blur();
       load(true);
     });
     $("#pw").focus();
@@ -234,7 +235,8 @@
       knownNew = newCount;
       document.title = `${newCount ? `(${newCount}) ` : ""}Orders · ${S.name}`;
       // Don't redraw while Zeen is typing a note or total, or when nothing changed.
-      const typing = document.activeElement && document.activeElement.closest && document.activeElement.closest("#admin input, #admin textarea");
+      // (Not after logging in: the cursor is still in the password box when Enter / Go was pressed.)
+      const typing = !fromLogin && document.activeElement && document.activeElement.closest && document.activeElement.closest("#admin input, #admin textarea");
       if ((changed || fromLogin || !$(".ad-list")) && !typing) render();
       if (changed || fromLogin || !sales) loadSales();
       clearInterval(timer);
