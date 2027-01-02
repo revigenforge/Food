@@ -1,0 +1,70 @@
+# Uptime check for sweetlyyoursbyzeen.com (free, runs on GitHub).
+# Every 5 minutes (GitHub can run scheduled checks a few minutes late when busy) it checks:
+#   the home page, the menu, and /api/health (the order system and its database).
+# Something down 3 times in a row (about a minute apart) → opens a "🔴 Website problem" issue,
+# which emails the repo owner and notifies the GitHub app. When everything is back → comments and closes it.
+# Run it by hand any time: GitHub → Actions → Uptime check → Run workflow.
+name: Uptime check
+
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+
+permissions:
+  issues: write
+
+concurrency:
+  group: uptime
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    env:
+      SITE: https://www.sweetlyyoursbyzeen.com
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Check the website
+        id: probe
+        run: |
+          check() { # name, url, text that must be on the page
+            for try in 1 2 3; do
+              code=$(curl -sS -o body.txt -w '%{http_code}' --max-time 20 -A "SweetlyYours-UptimeCheck" "$2" || echo 000)
+              if [ "$code" = "200" ] && grep -q "$3" body.txt; then echo "✅ $1 ($code)"; return 0; fi
+              echo "… $1 try $try: HTTP $code"; [ $try -lt 3 ] && sleep 30
+            done
+            echo "- **$1** is not working (HTTP $code): $2" >> problems.md
+            return 1
+          }
+          : > problems.md
+          check "Home page" "$SITE/" "Sweetly Yours" || true
+          check "Menu" "$SITE/menu" "Sweetly Yours" || true
+          check "Orders & database" "$SITE/api/health" '"ok":true' || true
+          if [ -s problems.md ]; then echo "down=true" >> "$GITHUB_OUTPUT"; else echo "down=false" >> "$GITHUB_OUTPUT"; fi
+
+      - name: Raise the alarm
+        if: steps.probe.outputs.down == 'true'
+        run: |
+          open=$(gh issue list --label site-down --state open --json number --jq '.[0].number')
+          if [ -n "$open" ]; then echo "Alert #$open is already open."; exit 0; fi
+          gh label create site-down --color D73A4A --description "Website uptime alert" 2>/dev/null || true
+          {
+            echo "@${{ github.repository_owner }} the website check failed at $(TZ=Asia/Kolkata date '+%d %b %Y, %I:%M %p') IST:"
+            echo
+            cat problems.md
+            echo
+            echo "Customers can still order on WhatsApp if the order system is down."
+            echo "This alert closes by itself when everything works again."
+          } > alert.md
+          gh issue create --label site-down --title "🔴 Website problem: sweetlyyoursbyzeen.com" --body-file alert.md
+
+      - name: All clear
+        if: steps.probe.outputs.down == 'false'
+        run: |
+          for n in $(gh issue list --label site-down --state open --json number --jq '.[].number'); do
+            gh issue comment "$n" --body "✅ Everything is working again ($(TZ=Asia/Kolkata date '+%d %b %Y, %I:%M %p') IST)."
+            gh issue close "$n"
+          done
