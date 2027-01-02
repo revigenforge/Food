@@ -1,5 +1,5 @@
 # Uptime check for sweetlyyoursbyzeen.com (free, runs on GitHub).
-# Every 5 minutes (GitHub can run scheduled checks a few minutes late when busy) it checks:
+# Every 30 minutes (GitHub can run scheduled checks a few minutes late when busy) it checks:
 #   the home page, the menu, and /api/health (the order system and its database).
 # Something down 3 times in a row (about a minute apart) → opens a "🔴 Website problem" issue,
 # which emails the repo owner and notifies the GitHub app. When everything is back → comments and closes it.
@@ -8,7 +8,7 @@ name: Uptime check
 
 on:
   schedule:
-    - cron: "*/5 * * * *"
+    - cron: "*/30 * * * *"
   workflow_dispatch:
 
 permissions:
