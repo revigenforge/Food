@@ -3,8 +3,10 @@
 // GET  /api/admin?summary=1 → last ~2 months of orders, reduced to what the sales summary needs
 // GET  /api/admin?calendarTest=1 → add a test event to Google Calendar, or explain what's wrong
 // POST /api/admin { action: "calendarKey", key, calendarId } → save an uploaded key file, then test it
+// POST /api/admin { action: "login", password } → { pass } (a 30-day login pass, used instead of the password)
+// POST /api/admin { action: "logoutAll" } → logs out every device, returns a new pass for this one
 // POST /api/admin  → { id, status?, paymentStatus? (unpaid/submitted/paid/refunded), ownerNote?, finalTotal? } update an order
-const { STATUSES, HttpError, getOrder, saveOrder, listOrders, ordersSince, allow, isAdmin, send, handle } = require("./_lib/store");
+const { STATUSES, HttpError, getOrder, saveOrder, listOrders, ordersSince, isAdmin, checkPassword, makePass, logoutAllDevices, loginBlocked, loginFailed, send, handle } = require("./_lib/store");
 const calendar = require("./_lib/calendar");
 
 // Orders are added to Zeen's Google Calendar when placed (api/orders.js); this catches any
@@ -31,11 +33,19 @@ async function syncCalendar(order, req) {
 }
 
 module.exports = (req, res) => handle(res, async () => {
-  const ip = String(req.headers["x-forwarded-for"] || "").split(",")[0] || "unknown";
-  if (!isAdmin(req)) {
-    if (!(await allow(`login:${ip}`, 20, 900))) throw new HttpError(429, "Too many attempts. Try again in 15 minutes.");
-    throw new HttpError(401, process.env.ADMIN_PASSWORD ? "Wrong password." : "Set ADMIN_PASSWORD in Vercel first.");
+  const ip = String(req.headers["x-forwarded-for"] || "").split(",")[0].trim().slice(0, 60) || "unknown";
+  const body = req.method === "POST" ? (typeof req.body === "string" ? JSON.parse(req.body || "{}") : req.body || {}) : {};
+  if (req.method === "POST" && body.action === "login") {
+    if (!process.env.ADMIN_PASSWORD) throw new HttpError(401, "Set ADMIN_PASSWORD in Vercel first.");
+    if (await loginBlocked(ip)) throw new HttpError(429, "Too many attempts. Try again in 15 minutes.");
+    if (!checkPassword(body.password)) {
+      await loginFailed(ip);
+      throw new HttpError(401, "Wrong password.");
+    }
+    return send(res, 200, { pass: await makePass() });
   }
+  if (!(await isAdmin(req))) throw new HttpError(401, "Please log in again.");
+  if (req.method === "POST" && body.action === "logoutAll") return send(res, 200, { pass: await logoutAllDevices() });
   if (req.method === "GET" && req.query && req.query.calendarTest) return send(res, 200, await calendar.test());
   if (req.method === "GET" && req.query && req.query.summary) {
     // Sales summary: the last ~2 months of orders, only what the numbers need (no customer details).
@@ -52,7 +62,7 @@ module.exports = (req, res) => handle(res, async () => {
   }
   if (req.method === "GET") return send(res, 200, { orders: await listOrders(), calendarSync: await calendar.configured() });
   if (req.method === "POST") {
-    const b = typeof req.body === "string" ? JSON.parse(req.body || "{}") : req.body || {};
+    const b = body;
     if (b.action === "calendarKey") {
       const saved = await calendar.saveUpload(String(b.key || "").slice(0, 20000), b.calendarId);
       return send(res, 200, saved.ok ? await calendar.test() : saved);

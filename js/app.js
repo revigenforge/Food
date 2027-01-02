@@ -2,6 +2,14 @@
   "use strict";
 
   const S = window.SITE;
+  // A typo in one menu item (say, a missing price) hides that item instead of breaking the whole menu.
+  S.items = (S.items || []).filter((it) => {
+    const ok = it && it.id && it.name && Array.isArray(it.options) && it.options.length &&
+      it.options.every((g) => g && Array.isArray(g.choices) && g.choices.length && g.choices.every((c) => c && c.label)) &&
+      it.options[0].choices.every((c) => Number.isFinite(c.price));
+    if (!ok) console.error("Menu item skipped (check js/config.js):", it && it.id);
+    return ok;
+  });
   const $ = (sel, root = document) => root.querySelector(sel);
   const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
 
@@ -1547,6 +1555,8 @@
           ...lineAddons(l).map((a) => ({ name: `Add-on: ${a.name}`, options: a.message ? `“${a.message}”` : "", qty: a.qty, price: a.total }))
         ];
       }),
+      // What's in the box, so the server can price it from the menu itself.
+      lines: state.cart.map((l) => ({ id: l.id, picks: l.picks, qty: l.qty, addons: (l.addons || []).map((x) => ({ id: x.id, qty: x.qty, text: x.text || "" })) })),
       subtotal: cartTotal() + addonsTotal(),
       delivery: q ? { km: q.km != null ? +q.km.toFixed(1) : 0, charge: q.charge, outside: q.outside, vip: !!q.vip, free: !!q.free } : m.needsAddress ? { km: 0, charge: null, outside: false } : null,
       total: grandTotal(),
@@ -2051,17 +2061,37 @@
   window.SY = { $, $$, icon, esc, rupee, toast, store, statusInfo, orderDetailsHtml, fmtTime, fmtDate, orderTotal, trackUrl, hydrateIcons, STEPS, slotLabel, slotMinutes, amountDue, paymentOf, canPay, upiActive };
 
   /* ---------- Boot ---------- */
+  // If something on the page breaks, customers still get a way to order: a bar with a WhatsApp link.
+  function showRescue() {
+    if (document.querySelector(".rescue") || document.body.dataset.page === "admin") return;
+    const bar = document.createElement("div");
+    bar.className = "rescue";
+    bar.setAttribute("role", "alert");
+    const chat = S.whatsapp ? `https://wa.me/${S.whatsapp}?text=${encodeURIComponent(`Hi ${S.name}! I'd like to place an order 🍪`)}` : igUrl;
+    bar.innerHTML = `<span>Something didn't load properly. You can still order with us directly.</span><a href="${esc(chat)}" target="_blank" rel="noopener">${S.whatsapp ? "Order on WhatsApp" : "Message us"}</a><button type="button" aria-label="Close">×</button>`;
+    bar.querySelector("button").addEventListener("click", () => { bar.hidden = true; });
+    document.body.appendChild(bar);
+  }
+  // Each part of the page starts on its own, so one failing (say, the gallery) doesn't stop the rest.
+  const safely = (name, fn) => {
+    try { fn(); } catch (e) { console.error(`[${name}]`, e); showRescue(); }
+  };
+  // Errors from our own code later on (not from Google, Meta or other outside scripts).
+  window.addEventListener("error", (e) => { if (/\/js\/(app|config|areas)\.js/.test(e.filename || "")) showRescue(); });
+
   document.addEventListener("DOMContentLoaded", () => {
-    hydrateIcons();
-    renderOfferBar();
-    renderFooter();
+    safely("icons", hydrateIcons);
+    safely("offer bar", renderOfferBar);
+    safely("footer", renderFooter);
     const page = document.body.dataset.page;
-    if (page === "landing") initLanding();
-    if (page === "menu") initMenu();
-    if (page === "gallery") initGallery();
-    if (page === "order") initOrder();
-    $$("[data-ig]").forEach((a) => { a.href = igUrl; });
-    $$("[data-fb]").forEach((a) => { if (S.facebook) a.href = S.facebook; else a.hidden = true; });
-    renderCartCount();
+    if (page === "landing") safely("home", initLanding);
+    if (page === "menu") safely("menu", initMenu);
+    if (page === "gallery") safely("gallery", initGallery);
+    if (page === "order") safely("order", initOrder);
+    safely("links", () => {
+      $$("[data-ig]").forEach((a) => { a.href = igUrl; });
+      $$("[data-fb]").forEach((a) => { if (S.facebook) a.href = S.facebook; else a.hidden = true; });
+    });
+    safely("cart", renderCartCount);
   });
 })();

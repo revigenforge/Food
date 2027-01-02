@@ -12,10 +12,12 @@ class HttpError extends Error {
 
 async function redis(commands) {
   if (!REDIS_URL || !REDIS_TOKEN) throw new HttpError(503, "Order tracking isn't set up yet (database missing).");
+  // A slow database never hangs a request: give up after 8 s (the checkout then falls back to WhatsApp).
   const res = await fetch(`${REDIS_URL}/pipeline`, {
     method: "POST",
     headers: { Authorization: `Bearer ${REDIS_TOKEN}`, "Content-Type": "application/json" },
-    body: JSON.stringify(commands)
+    body: JSON.stringify(commands),
+    signal: AbortSignal.timeout(8000)
   });
   if (!res.ok) throw new Error(`Database error ${res.status}`);
   return (await res.json()).map((r) => {
@@ -68,14 +70,44 @@ async function allow(key, max, windowSec) {
   return count <= max;
 }
 
-function isAdmin(req) {
-  // Spaces or a line break around the password (easy to add by mistake in Vercel) don't count.
-  const expected = (process.env.ADMIN_PASSWORD || "").trim();
+/* ---------- Owner login ----------
+   The password is only sent once, to log in. The device then keeps a signed 30-day login pass
+   instead of the password. A pass stops working when: it expires, the password changes in
+   Vercel, or "Log out all devices" is used (that bumps admin:epoch). */
+const PASS_DAYS = 30;
+// Spaces or a line break around the password (easy to add by mistake in Vercel) don't count.
+const adminPassword = () => (process.env.ADMIN_PASSWORD || "").trim();
+const same = (a, b) => crypto.timingSafeEqual(crypto.createHash("sha256").update(String(a)).digest(), crypto.createHash("sha256").update(String(b)).digest());
+const checkPassword = (given) => !!adminPassword() && !!String(given || "").trim() && same(adminPassword(), String(given).trim());
+const sign = (data) => crypto.createHmac("sha256", crypto.createHash("sha256").update("sy-admin:" + adminPassword()).digest()).update(data).digest("base64url");
+async function adminEpoch() {
+  const [v] = await redis([["GET", "admin:epoch"]]);
+  return +v || 0;
+}
+async function makePass() {
+  const data = `${Date.now() + PASS_DAYS * 86400000}.${await adminEpoch()}`;
+  return `${data}.${sign(data)}`;
+}
+async function isAdmin(req) {
   const given = (req.headers.authorization || "").replace(/^Bearer\s+/i, "").trim();
-  if (!expected || !given) return false;
-  const a = crypto.createHash("sha256").update(expected).digest();
-  const b = crypto.createHash("sha256").update(given).digest();
-  return crypto.timingSafeEqual(a, b);
+  const m = /^(\d+)\.(\d+)\.([\w-]+)$/.exec(given);
+  if (!adminPassword() || !m) return false;
+  if (!same(sign(`${m[1]}.${m[2]}`), m[3]) || +m[1] < Date.now()) return false;
+  return +m[2] === (await adminEpoch());
+}
+async function logoutAllDevices() {
+  await redis([["INCR", "admin:epoch"]]);
+  return makePass();
+}
+// Checked BEFORE the password is tried, so a locked-out guesser learns nothing, even with the right password.
+async function loginBlocked(ip) {
+  const w = Math.floor(Date.now() / 1000 / 900);
+  const [mine, all] = await redis([["GET", `lf:${ip}:${w}`], ["GET", `lf:all:${w}`]]);
+  return (+mine || 0) >= 10 || (+all || 0) >= 100;
+}
+async function loginFailed(ip) {
+  const w = Math.floor(Date.now() / 1000 / 900);
+  await redis([["INCR", `lf:${ip}:${w}`], ["EXPIRE", `lf:${ip}:${w}`, "900"], ["INCR", `lf:all:${w}`], ["EXPIRE", `lf:all:${w}`, "900"]]);
 }
 
 function send(res, status, body) {
@@ -92,4 +124,4 @@ async function handle(res, fn) {
   }
 }
 
-module.exports = { STATUSES, HttpError, redis, newId, getOrder, saveOrder, listOrders, ordersSince, allow, isAdmin, send, handle };
+module.exports = { STATUSES, HttpError, redis, newId, getOrder, saveOrder, listOrders, ordersSince, allow, isAdmin, checkPassword, makePass, logoutAllDevices, loginBlocked, loginFailed, send, handle };

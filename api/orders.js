@@ -5,6 +5,7 @@
 const { HttpError, newId, getOrder, saveOrder, allow, send, handle } = require("./_lib/store");
 const calendar = require("./_lib/calendar");
 const notify = require("./_lib/notify");
+const { priceOrder } = require("./_lib/pricing");
 
 // New orders go straight into Zeen's Google Calendar (when configured). A slow or failing
 // calendar never holds up the customer's order.
@@ -25,7 +26,11 @@ const str = (v, max = 200) => String(v == null ? "" : v).trim().slice(0, max);
 const num = (v) => (Number.isFinite(+v) && +v >= 0 ? Math.round(+v * 100) / 100 : 0);
 
 function cleanOrder(b) {
-  const items = (Array.isArray(b.items) ? b.items : []).slice(0, 30).map((i) => ({
+  // Prices are worked out here from the menu (api/_lib/pricing.js), never taken from the browser.
+  // Older pages still open in a customer's browser don't send `lines`: their order is kept,
+  // marked as unchecked so Zeen confirms the total before accepting it.
+  const priced = Array.isArray(b.lines) && b.lines.length ? priceOrder(b) : null;
+  const items = priced ? priced.items : (Array.isArray(b.items) ? b.items : []).slice(0, 30).map((i) => ({
     name: str(i.name, 120),
     options: str(i.options, 200),
     qty: Math.max(1, Math.min(99, Math.round(+i.qty) || 1)),
@@ -36,14 +41,17 @@ function cleanOrder(b) {
   const phone = str(b.customer && b.customer.phone, 20);
   if (!name || !/^[+\d][\d\s-]{7,}$/.test(phone)) throw new HttpError(400, "Please add your name and phone number.");
   const loc = b.loc && Number.isFinite(+b.loc.lat) && Number.isFinite(+b.loc.lng) ? { lat: +b.loc.lat, lng: +b.loc.lng } : null;
-  const delivery = b.delivery ? { km: num(b.delivery.km), charge: b.delivery.charge == null ? null : num(b.delivery.charge), outside: !!b.delivery.outside, vip: !!b.delivery.vip, free: !!b.delivery.free } : null;
+  const delivery = priced ? priced.delivery : b.delivery ? { km: num(b.delivery.km), charge: b.delivery.charge == null ? null : num(b.delivery.charge), outside: !!b.delivery.outside, vip: !!b.delivery.vip, free: !!b.delivery.free } : null;
+  const total = priced ? priced.total : num(b.total);
   return {
     items,
-    subtotal: num(b.subtotal),
+    subtotal: priced ? priced.subtotal : num(b.subtotal),
     delivery,
-    total: num(b.total),
+    total,
+    // Shown to Zeen on the dashboard: the browser's total didn't match the menu, or couldn't be checked.
+    priceCheck: !priced ? "unchecked" : num(b.total) !== total ? { customerSaw: num(b.total) } : null,
     city: str(b.city, 40),
-    mode: ["pickup", "delivery", "gift"].includes(b.mode) ? b.mode : "pickup",
+    mode: priced ? priced.mode : ["pickup", "delivery", "gift"].includes(b.mode) ? b.mode : "pickup",
     customer: { name, phone },
     recipient: b.recipient ? { name: str(b.recipient.name, 80), phone: str(b.recipient.phone, 20) } : null,
     address: str(b.address, 400),
@@ -59,8 +67,10 @@ function cleanOrder(b) {
 // The status page is public, so only show the parts of the phone numbers the customer needs to recognise.
 const mask = (p) => (p ? p.replace(/\d(?=(?:\D*\d){3})/g, "•") : p);
 function publicView(o) {
+  // eslint-disable-next-line no-unused-vars
+  const { calendarEventId, priceCheck, ...rest } = o;
   return {
-    ...o,
+    ...rest,
     customer: { name: o.customer.name, phone: mask(o.customer.phone) },
     recipient: o.recipient ? { name: o.recipient.name, phone: mask(o.recipient.phone) } : null
   };
@@ -127,6 +137,8 @@ async function alertOwner(order, req) {
 
 module.exports = (req, res) => handle(res, async () => {
   if (req.method === "GET") {
+    const ip = str((req.headers["x-forwarded-for"] || "").split(",")[0], 60) || "unknown";
+    if (!(await allow(`view:${ip}`, 240, 600))) throw new HttpError(429, "Too many requests. Please try again in a few minutes.");
     const order = await getOrder(str(req.query.id, 20).toUpperCase());
     if (!order) return send(res, 404, { error: "We couldn't find that order." });
     return send(res, 200, publicView(order));

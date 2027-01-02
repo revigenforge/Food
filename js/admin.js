@@ -22,7 +22,19 @@
     ["cancelled", "Cancelled", (o) => o.status === "cancelled"]
   ];
 
-  let password = store.get("admin_pw", "");
+  // A signed 30-day login pass from the server; the password itself is never kept on the device.
+  let password = store.get("admin_pass", "");
+  // Devices from before the login pass kept the password itself: swap it for a pass once, then forget it.
+  const oldSaved = store.get("admin_pw", "");
+  store.set("admin_pw", "");
+  async function logIn(pw) {
+    const res = await fetch("api/admin", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "login", password: pw }), cache: "no-store" });
+    let data = {};
+    try { data = await res.json(); } catch (e) { /* non-JSON error page */ }
+    if (!res.ok || !data.pass) throw Object.assign(new Error(data.error || `Error ${res.status}`), { status: res.status });
+    password = data.pass;
+    store.set("admin_pass", password);
+  }
   let orders = [];
   let filter = "active";
   let knownNew = null;
@@ -154,9 +166,11 @@
     const form = $(".login");
     form.addEventListener("submit", (e) => {
       e.preventDefault();
-      password = $("#pw").value.trim();
+      const pw = $("#pw").value.trim();
       $("#pw").blur();
-      load(true);
+      const btn = $(".login .btn");
+      btn.disabled = true;
+      logIn(pw).then(() => load(true), (err) => showLogin(err.message));
     });
     $("#pw").focus();
   }
@@ -226,7 +240,6 @@
   async function load(fromLogin) {
     try {
       const data = await api("GET");
-      if (fromLogin) store.set("admin_pw", password);
       const changed = JSON.stringify(data.orders || []) !== JSON.stringify(orders);
       orders = data.orders || [];
       announce(orders);
@@ -243,7 +256,8 @@
       timer = setInterval(() => { if (!document.hidden) load(); }, POLL_MS);
     } catch (e) {
       if (e.status === 401 || e.status === 429) {
-        store.set("admin_pw", "");
+        store.set("admin_pass", "");
+        password = "";
         showLogin(e.message);
       } else if (!orders.length) showLogin(e.message);
       else toast(e.message);
@@ -403,6 +417,8 @@
           <b>${esc(o.id)}</b>
           <span class="status-pill status-pill--${esc(o.status)}">${icon(info.icon)}${esc(info.label)}</span>
         </header>
+        ${o.priceCheck === "unchecked" ? `<p class="ad-warn">⚠️ Prices on this order couldn't be checked against the menu. Check the total before accepting.</p>`
+          : o.priceCheck && o.priceCheck.customerSaw != null ? `<p class="ad-warn">⚠️ The customer's page showed ${rupee(o.priceCheck.customerSaw)}, but the menu prices come to ${rupee(o.total)}. The order uses the menu price: check before accepting.</p>` : ""}
         <p class="ad-who"><b>${esc(o.customer.name)}</b> · <a href="tel:${esc(o.customer.phone.replace(/\s/g, ""))}">${esc(o.customer.phone)}</a></p>
         <p class="ad-when">${esc(mode)} · ${esc(o.city)} · <b>${esc(fmtDate(o.date))}${o.time ? " · " + esc(slotLabel(o.time)) : ""}</b></p>
         <p class="ad-total">${itemCount(o)} item${itemCount(o) === 1 ? "" : "s"} · <b>${rupee(orderTotal(o))}</b> <small>placed ${fmtTime(o.createdAt)}</small></p>
@@ -451,6 +467,10 @@
       </nav>
       <div class="ad-list">
         ${list.map(cardHtml).join("") || `<p class="empty">No ${filter === "all" ? "" : FILTERS.find((f) => f[0] === filter)[1].toLowerCase() + " "}orders yet.</p>`}
+      </div>
+      <div class="ad-security">
+        <button type="button" class="link" data-logout-all>🔒 Log out all other devices</button>
+        <small>Use this if a phone is lost, or someone shouldn't have access any more. Logins last 30 days.</small>
       </div>`;
     $$("details", root()).forEach((d) => {
       if (open.has(key(d))) d.open = true;
@@ -465,6 +485,15 @@
       store.set("admin_period", period);
       const box = $(".ss", root());
       if (box) box.outerHTML = summaryHtml();
+      return;
+    }
+    if (e.target.closest("[data-logout-all]")) {
+      if (!confirm("Log out every other phone and laptop from the dashboard? They'll need the password to get back in.")) return;
+      api("POST", { action: "logoutAll" }).then((d) => {
+        password = d.pass;
+        store.set("admin_pass", password);
+        toast("Done. Every other device is logged out.");
+      }, (err) => toast(err.message));
       return;
     }
     if (e.target.closest("[data-alert-bar]")) { unlockAlerts(true); toast("Alerts are on. Keep this page open."); return; }
@@ -506,12 +535,13 @@
   document.addEventListener("DOMContentLoaded", () => {
     $("[data-admin-refresh]").addEventListener("click", () => { load(); toast("Refreshed"); });
     $("[data-admin-logout]").addEventListener("click", () => {
-      store.set("admin_pw", "");
+      store.set("admin_pass", "");
       password = "";
       orders = [];
       showLogin();
     });
     if (password) load();
+    else if (oldSaved) logIn(oldSaved).then(() => load(true), () => showLogin());
     else showLogin();
     document.addEventListener("visibilitychange", () => { if (!document.hidden && password) load(); });
   });
